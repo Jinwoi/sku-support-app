@@ -1,52 +1,53 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { createClient } from '@supabase/supabase-js';
 import Tesseract from 'tesseract.js';
-import { supabase } from '../lib/supabase';
-type SupportRequest = {
-  id: string;
-  student_id: string;
-  transport_types: string[];
-  route_text: string;
-  estimated_fare: number;
-  message: string;
-  status: 'OPEN' | 'MATCHED' | 'COMPLETED' | 'CANCELLED';
-  created_at: string;
-};
 
-type Review = {
-  id: string;
-  proof_img_url: string;
-  thank_you_message: string;
-  created_at: string;
-};
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+);
+
+const ADMIN_CODE = 'dhkdeoqkrdlwlsdnslacnfehd';
+
+const BANKS = [
+  '카카오뱅크', '토스뱅크', '케이뱅크', '국민은행', '신한은행', '우리은행',
+  '하나은행', '농협은행', '기업은행', 'SC제일은행', '한국씨티은행',
+  'iM뱅크(대구)', '부산은행', '경남은행', '광주은행', '전북은행', '제주은행',
+  '수협은행', '새마을금고', '신협', '우체국', '산업은행',
+];
+
+type ModalType =
+  | null
+  | 'select'
+  | 'student'
+  | 'alumni'
+  | 'write'
+  | 'list'
+  | 'terms'
+  | 'guide'
+  | 'account';
 
 export default function HomePage() {
-  const [activeTab, setActiveTab] = useState<'requests' | 'carpool' | 'prepay' | 'terms'>('requests');
   const [user, setUser] = useState<any>(null);
   const [profile, setProfile] = useState<any>(null);
+  const [requests, setRequests] = useState<any[]>([]);
+  const [modal, setModal] = useState<ModalType>(null);
+  const [activeTab, setActiveTab] = useState<'list' | 'carpool' | 'prepay' | 'info'>('list');
 
-  // 실시간 DB 상태
-  const [summary, setSummary] = useState({ total_matched_amount: 0, goal_amount: 5000000, matched_count: 0 });
-  const [requests, setRequests] = useState<SupportRequest[]>([]);
-  const [reviews, setReviews] = useState<Review[]>([]);
+  // 로그인 / 관리자 코드 입력
+  const [adminInput, setAdminInput] = useState('');
 
-  // 모달 상태
-  const [modal, setModal] = useState<null | 'select' | 'student' | 'alumni' | 'write' | 'terms'>(null);
-
-  // 재학생 로그인 폼
-  const [stuEmail, setStuEmail] = useState('');
+  // OCR 인증 상태
   const [stuName, setStuName] = useState('');
   const [stuNumber, setStuNumber] = useState('');
   const [stuFile, setStuFile] = useState<File | null>(null);
   const [ocrStatus, setOcrStatus] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  // 졸업생 로그인 폼
-  const [aluEmail, setAluEmail] = useState('');
-
-  // 요청글 작성 폼
-  const [transports, setTransports] = useState<string[]>([]);
+  // 교통비 지원 요청 작성 상태
+  const [transport, setTransport] = useState('버스');
   const [routeText, setRouteText] = useState('');
   const [fare, setFare] = useState('');
   const [bankName, setBankName] = useState('카카오뱅크');
@@ -54,558 +55,653 @@ export default function HomePage() {
   const [writeMsg, setWriteMsg] = useState('');
 
   useEffect(() => {
-    fetchPublicData();
+    fetchRequests();
+
     supabase.auth.getUser().then(async ({ data }) => {
       if (data.user) {
         setUser(data.user);
-        const { data: prof } = await supabase.from('profiles').select('*').eq('id', data.user.id).single();
-        if (prof) setProfile(prof);
-        fetchRequests();
+        const { data: prof } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', data.user.id)
+          .single();
+
+        if (prof) {
+          setProfile(prof);
+          // 이미 인증된 사용자가 로그인하면 사용법 가이드 안내
+          if (prof.is_verified && !sessionStorage.getItem('sku_guide_shown')) {
+            setModal('guide');
+            sessionStorage.setItem('sku_guide_shown', '1');
+          }
+        }
+
+        // 미인증 사용자는 이메일 도메인에 따라 자동으로 OCR 인증 모달 열기
+        if (!prof?.is_verified) {
+          const email = (data.user.email || '').toLowerCase();
+          if (email.endsWith('@sungkyul.ac.kr')) {
+            setModal('student');
+          } else {
+            setModal('alumni');
+          }
+        }
       }
     });
   }, []);
 
-  async function fetchPublicData() {
-    const { data: sumData } = await supabase
-      .from('funding_summary')
-      .select('total_matched_amount, goal_amount, matched_count')
-      .eq('id', 1)
-      .single();
-    if (sumData) setSummary(sumData);
-
-    const { data: revData } = await supabase
-      .from('reviews')
-      .select('id, proof_img_url, thank_you_message, created_at')
-      .order('created_at', { ascending: false });
-    if (revData) setReviews(revData);
-  }
-
   async function fetchRequests() {
     const { data } = await supabase
-      .from('support_requests')
-      .select('id, student_id, transport_types, route_text, estimated_fare, message, status, created_at')
-      .eq('status', 'OPEN')
+      .from('requests')
+      .select('*')
       .order('created_at', { ascending: false });
-    if (data) setRequests(data as SupportRequest[]);
+    if (data) setRequests(data);
   }
 
-  async function handleStudentLogin() {
-    const email = stuEmail.trim().toLowerCase();
-    if (!email.endsWith('@sungkyul.ac.kr')) {
-      alert('재학생은 성결대학교 구글 계정(@sungkyul.ac.kr)만 가능합니다.');
+  function enterAdminMode() {
+    setUser({ id: 'admin', email: '관리자 모드 (ADMIN)', isAdmin: true });
+    setProfile({ name: '총관리자', role: 'ADMIN', is_verified: true });
+    setAdminInput('');
+    setModal('guide');
+    alert('관리자 모드로 전환되었습니다.');
+  }
+
+  // Google OAuth 로그인
+  async function handleGoogleLogin() {
+    if (adminInput.trim() === ADMIN_CODE) {
+      enterAdminMode();
       return;
     }
-    if (!stuName.trim() || stuNumber.trim().length < 7 || !stuFile) {
-      alert('성명, 학번(8자리), 모바일 ID 사진을 모두 입력해 주세요.');
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: window.location.origin,
+      },
+    });
+    if (error) alert('구글 로그인 오류: ' + error.message);
+  }
+
+  async function handleLogout() {
+    if (!user?.isAdmin) {
+      await supabase.auth.signOut();
+    }
+    setUser(null);
+    setProfile(null);
+    sessionStorage.removeItem('sku_guide_shown');
+    setModal(null);
+    alert('로그아웃 되었습니다.');
+  }
+
+  // 모바일 ID / 졸업증명서 OCR 인증 완료
+  async function handleVerifyDocument(type: 'student' | 'alumni') {
+    if (!stuFile) {
+      alert(type === 'student' ? '모바일 ID 사진을 첨부해 주세요.' : '졸업증명서 사진을 첨부해 주세요.');
+      return;
+    }
+    if (type === 'student' && (!stuName.trim() || stuNumber.trim().length < 7)) {
+      alert('성명과 학번(8자리)을 정확히 입력해 주세요.');
       return;
     }
 
     setIsLoading(true);
-    setOcrStatus('모바일 ID OCR 텍스트 판독 중... (최초 1회 약 5~10초 소요)');
+    setOcrStatus(type === 'student' ? '모바일 ID 판독 중...' : '졸업증명서 판독 중...');
     try {
       const result = await Tesseract.recognize(stuFile, 'kor+eng');
       const text = (result.data.text || '').replace(/\s+/g, '');
-      const hasSchool = text.includes('성결') || text.toUpperCase().includes('SUNGKYUL') || text.toUpperCase().includes('SKU');
-      const hasMatch = text.includes(stuNumber.trim()) || text.includes(stuName.trim());
+      const hasSchool =
+        text.includes('성결') ||
+        text.toUpperCase().includes('SUNGKYUL') ||
+        text.toUpperCase().includes('SKU');
 
-      if (!hasSchool || !hasMatch) {
-        setOcrStatus('✗ 성결대학교 모바일 ID 문구가 확인되지 않아 거절되었습니다.');
-        setIsLoading(false);
-        return;
+      if (type === 'student') {
+        const hasMatch = text.includes(stuNumber.trim()) || text.includes(stuName.trim());
+        if (!hasSchool || !hasMatch) {
+          setOcrStatus('✗ 성결대학교 모바일 ID 문구가 확인되지 않았습니다.');
+          setIsLoading(false);
+          return;
+        }
+      } else {
+        const hasGrad = text.includes('졸업') || text.includes('학사') || text.includes('증명');
+        if (!hasSchool || !hasGrad) {
+          setOcrStatus('✗ 성결대학교 졸업증명서 문구가 확인되지 않았습니다.');
+          setIsLoading(false);
+          return;
+        }
       }
 
-      setOcrStatus('✓ 모바일 ID 확인 완료! 이메일로 인증 링크를 발송합니다.');
-      const { error } = await supabase.auth.signInWithOtp({
-        email,
-        options: { emailRedirectTo: window.location.origin },
-      });
-      if (error) throw error;
-      alert(`${email} 로 인증 메일을 보냈습니다. 메일함에서 로그인을 완료해 주세요!`);
-      setModal(null);
+      if (user && !user.isAdmin) {
+        const finalName = stuName.trim() || user.user_metadata?.full_name || '회원';
+        const { error } = await supabase.from('profiles').upsert({
+          id: user.id,
+          email: user.email,
+          name: finalName,
+          role: type === 'student' ? 'STUDENT' : 'ALUMNI',
+          is_verified: true,
+        });
+        if (error) throw error;
+        setProfile({ name: finalName, role: type === 'student' ? 'STUDENT' : 'ALUMNI', is_verified: true });
+      }
+
+      setOcrStatus('✓ 인증이 완료되었습니다!');
+      setStuFile(null);
+      setModal('guide'); // 인증 직후 사용법 가이드 자동 표시
     } catch (err: any) {
-      alert(err.message || '인증 중 오류가 발생했습니다.');
+      alert('인증 오류: ' + (err.message || '잠시 후 다시 시도해 주세요.'));
     } finally {
       setIsLoading(false);
     }
   }
 
-  async function handleAlumniLogin() {
-    const email = aluEmail.trim().toLowerCase();
-    if (!email || !email.includes('@')) {
-      alert('올바른 일반 이메일을 입력해 주세요.');
-      return;
-    }
-    if (email.endsWith('@sungkyul.ac.kr')) {
-      alert('성결대 계정은 [재학생 인증 & 로그인]을 이용해 주세요.');
-      return;
-    }
-
-    const { error } = await supabase.auth.signInWithOtp({
-      email,
-      options: { emailRedirectTo: window.location.origin },
-    });
-    if (error) {
-      alert(error.message);
-      return;
-    }
-    alert(`${email} 로 로그인 메일을 보냈습니다. 메일함에서 확인해 주세요!`);
-    setModal(null);
-  }
-
+  // 교통비 지원 요청 등록
   async function handleCreateRequest() {
     if (!user) {
-      alert('로그인 후 작성할 수 있습니다.');
+      alert('로그인 후 이용해 주세요.');
       setModal('select');
       return;
     }
-    const numFare = Number(fare);
-    if (!routeText.trim() || !numFare || numFare < 1000 || numFare > 200000 || !accountNumber.trim()) {
-      alert('경로, 금액(1,000~200,000원), 계좌번호를 정확히 입력해 주세요.');
+    const fareNum = Number(fare);
+    if (!routeText.trim() || !fareNum || fareNum < 1000 || fareNum > 200000 || !accountNumber.trim()) {
+      alert('이동 경로, 예상 교통비(1,000~200,000원), 계좌번호를 모두 정확히 입력해 주세요.');
       return;
     }
 
-    const { error } = await supabase.from('support_requests').insert([
-      {
-        student_id: user.id,
-        transport_types: transports.length ? transports : ['대중교통'],
-        route_text: routeText.trim(),
-        estimated_fare: numFare,
+    setIsLoading(true);
+    try {
+      const { error } = await supabase.from('requests').insert({
+        user_id: user.id,
+        author_name: profile?.name || user.email || '재학생',
+        transport,
+        route: routeText.trim(),
+        fare: fareNum,
         bank_name: bankName,
         account_number: accountNumber.trim(),
-        account_holder: profile?.name || stuName || '재학생',
-        message: writeMsg.trim() || '학생총회 참석 교통비 지원 부탁드립니다.',
-      },
-    ]);
+        message: writeMsg.trim(),
+        status: 'OPEN',
+      });
+      if (error) throw error;
 
-    if (error) {
-      alert('등록 오류: ' + error.message);
-      return;
+      alert('교통비 지원 요청이 등록되었습니다!');
+      setRouteText('');
+      setFare('');
+      setAccountNumber('');
+      setWriteMsg('');
+      setModal(null);
+      fetchRequests();
+    } catch (err: any) {
+      alert('등록 오류: ' + (err.message || '잠시 후 다시 시도해 주세요.'));
+    } finally {
+      setIsLoading(false);
     }
-    alert('지원 요청글이 정상 등록되었습니다!');
-    setModal(null);
-    setRouteText('');
-    setFare('');
-    setAccountNumber('');
-    setWriteMsg('');
-    fetchRequests();
   }
 
-  async function handleMatch(req: SupportRequest) {
-    if (!user) {
-      setModal('select');
-      return;
-    }
-    if (!confirm(`${req.estimated_fare.toLocaleString()}원 지원을 1:1 매칭하시겠습니까?\n확인 시 학생 계좌가 표시됩니다.`)) return;
-
-    const { data, error } = await supabase.rpc('match_and_get_account', { p_request_id: req.id });
-    if (error) {
-      alert(error.message);
-      return;
-    }
-    const acc = data?.[0];
-    alert(`[매칭 완료 · 5분 내 송금]\n은행: ${acc?.bank_name}\n계좌: ${acc?.account_number}\n예금주: ${acc?.account_holder}`);
-    fetchPublicData();
-    fetchRequests();
-  }
-
-  const toggleTransport = (t: string) => {
-    setTransports((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]));
-  };
-
-  const percent = Math.min(100, Math.round((summary.total_matched_amount / (summary.goal_amount || 5000000)) * 100));
+  const totalDelivered = requests
+    .filter((r) => r.status === 'DONE')
+    .reduce((sum, r) => sum + Number(r.fare || 0), 0);
+  const doneCount = requests.filter((r) => r.status === 'DONE').length;
+  const goalAmount = 5000000;
+  const progressPct = Math.min(100, Math.round((totalDelivered / goalAmount) * 100));
 
   return (
-    <div className="min-h-screen bg-[#E9EEF5]">
-      <style jsx global>{`
-        @keyframes shimmerText {
-          0% { background-position: -200% center; }
-          100% { background-position: 200% center; }
-        }
-        .sku-shimmer {
-          background: linear-gradient(90deg, #FFD117 0%, #FFFFFF 45%, #FFD117 55%, #FFD117 100%);
-          background-size: 200% auto;
-          -webkit-background-clip: text;
-          background-clip: text;
-          color: transparent;
-          animation: shimmerText 4s linear infinite;
-        }
-      `}</style>
-
-      <div className="max-w-[440px] mx-auto min-h-screen bg-[#F5F7FB] shadow-2xl pb-24 relative overflow-x-hidden">
-        {/* 상단 로얄 블루 헤더 (고정 로고 + 꽉 채움) */}
-        <header className="sticky top-0 z-30 bg-[#1B56B8] text-white px-4 h-14 flex items-center justify-between shadow-md">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-full overflow-hidden bg-white border border-white/40 flex-shrink-0">
-              <img src="/sku-logo.png" alt="성결대학교 로고" className="w-full h-full object-cover" />
-            </div>
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="font-extrabold text-[15px] tracking-tight truncate">성결대학교</span>
-              <span className="text-white/50 text-xs">|</span>
-              <span className="font-bold text-[12px] text-white/95 truncate">학생총회 지원</span>
-              <span className="bg-[#FFD117] text-[#0E3373] text-[9px] font-extrabold px-1.5 py-0.5 rounded flex-shrink-0">
-                재학생 운영
-              </span>
+    <div className="min-h-screen bg-[#f3f5fa] text-slate-900 pb-24 flex justify-center">
+      <div className="w-full max-w-[460px] bg-white min-h-screen shadow-xl relative">
+        {/* 상단 헤더 */}
+        <header className="sticky top-0 z-30 bg-[#1B4EA3] text-white px-4 py-3 flex items-center justify-between shadow-sm">
+          <div className="flex items-center gap-2">
+            <img
+              src="/sku-logo.png"
+              alt="성결대학교 로고"
+              className="w-8 h-8 rounded-full bg-white object-contain p-0.5"
+            />
+            <div className="leading-tight">
+              <div className="flex items-center gap-1.5">
+                <span className="font-extrabold text-[15px] tracking-tight">성결대학교</span>
+                <span className="text-white/60 text-xs">|</span>
+                <span className="text-[12px] font-medium text-white/95">학생총회 지원</span>
+                <span className="bg-[#FFD117] text-[#103575] text-[10px] font-extrabold px-1.5 py-0.5 rounded">
+                  재학생 운영
+                </span>
+              </div>
             </div>
           </div>
+
           <button
-            onClick={() => setModal('select')}
-            className="flex-shrink-0 border border-white/70 bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold px-3 py-1 rounded-full transition"
+            onClick={() => (user ? setModal('account') : setModal('select'))}
+            className="text-xs font-bold border border-white/70 bg-white/10 hover:bg-white/20 text-white px-3.5 py-1.5 rounded-full transition"
           >
-            {user ? '내 계정' : '로그인'}
+            {user ? (user.isAdmin ? '관리자' : '내 계정') : '로그인'}
           </button>
         </header>
 
-        {/* 히어로 배너 (고정 워터마크 꽉 채움 + 빛나는 靈岩聖潔) */}
-        <section className="relative bg-gradient-to-br from-[#0B2559] via-[#103575] to-[#1B56B8] text-white px-5 pt-7 pb-6 border-b-4 border-[#FFD117] overflow-hidden">
-          <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
-            <img
-              src="/sku-logo.png"
-              alt=""
-              className="w-full h-full object-cover opacity-15"
-            />
-          </div>
-
+        {/* 히어로 배너 */}
+        <section className="relative bg-gradient-to-b from-[#17428F] to-[#1D54B5] text-white px-5 pt-7 pb-8 overflow-hidden">
+          <img
+            src="/sku-logo.png"
+            alt=""
+            className="pointer-events-none select-none absolute -right-10 -top-6 w-64 h-64 opacity-10 object-contain"
+          />
           <div className="relative z-10">
-          
-            <h1 className="sku-shimmer text-[36px] font-serif font-extrabold tracking-widest mt-1 leading-tight">
+            <h1 className="text-[38px] font-black tracking-[0.14em] text-[#FBE07A] drop-shadow-sm">
               靈岩聖潔
             </h1>
-            <p className="text-[14px] font-bold text-white/95 mt-1">
+            <p className="mt-1 text-[15px] font-semibold text-white/95">
               성결대학교 학생총회 교통비 지원 플랫폼
             </p>
 
-            {/* 대형 누적 지원금 숫자 */}
-            <div className="mt-5 bg-white/10 backdrop-blur-sm border border-white/20 rounded-2xl p-4">
-              <p className="text-[11px] text-white/80 font-medium">
-                지금까지 <strong className="text-white">{summary.matched_count}건</strong>이 전달됐습니다.
+            {/* 누적 전달액 카드 */}
+            <div className="mt-6 rounded-2xl bg-white/12 backdrop-blur-sm border border-white/20 p-4">
+              <p className="text-xs text-white/85">
+                지금까지 <strong className="text-white">{doneCount}건</strong>이 전달됐습니다.
               </p>
-              <div className="flex items-baseline gap-1 mt-0.5">
-                <span className="text-[32px] font-extrabold tracking-tight text-white">
-                  {summary.total_matched_amount.toLocaleString()}
+              <div className="mt-2 flex items-baseline gap-1">
+                <span className="text-[34px] font-black tracking-tight text-white">
+                  {totalDelivered.toLocaleString()}
                 </span>
-                <span className="text-[15px] font-bold text-white/90">원</span>
+                <span className="text-sm font-bold text-white/90">원</span>
               </div>
-              <div className="bg-white/20 rounded-full h-2 overflow-hidden mt-3">
+              <div className="mt-4 w-full h-2 rounded-full bg-white/20 overflow-hidden">
                 <div
-                  className="bg-[#FFD117] h-full rounded-full transition-all duration-500"
-                  style={{ width: `${percent}%` }}
+                  className="h-full bg-[#FFD117] rounded-full transition-all"
+                  style={{ width: `${progressPct}%` }}
                 />
               </div>
-              <div className="flex justify-between text-[10.5px] text-white/80 mt-1.5">
-                <span>목표 5,000,000원</span>
-                <span className="font-bold text-[#FFD117]">{percent}% 달성</span>
+              <div className="mt-2 flex justify-between text-xs font-semibold">
+                <span className="text-white/80">목표 {goalAmount.toLocaleString()}원</span>
+                <span className="text-[#FFD117]">{progressPct}% 달성</span>
               </div>
             </div>
           </div>
         </section>
 
-        {/* 함께하는 聖潔人 카드 */}
-        <section className="px-4 -mt-3 relative z-20">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+        {/* 본문 카드 영역 */}
+        <main className="px-4 -mt-3 relative z-20 space-y-3.5">
+          {/* 참여 현황 카드 */}
+          <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200">
             <div className="flex items-center justify-between">
-              <p className="text-[12px] font-bold text-slate-600">
-                함께하는 <span className="text-[#1B56B8] font-extrabold">聖潔人</span>
-              </p>
-              <span className="text-[10px] font-bold bg-[#EEF4FC] text-[#1B56B8] px-2 py-0.5 rounded-full">실시간</span>
+              <span className="text-sm font-bold text-slate-700">
+                함께하는 <strong className="text-[#103575]">聖潔人</strong>
+              </span>
+              <span className="text-[11px] font-bold text-[#1B56B8] bg-blue-50 px-2 py-0.5 rounded-full">
+                실시간
+              </span>
             </div>
-            <p className="text-[28px] font-extrabold text-[#103575] mt-1">
-              {summary.matched_count}
-              <span className="text-[14px] font-bold text-slate-600 ml-1">명</span>
-            </p>
-            <p className="text-[11px] text-slate-500 mt-1">
-              재학생 <strong>0명</strong> · 선배 <strong>0명</strong> · 학생총회 참여 예정 <strong>0명</strong>
+            <div className="mt-1.5 flex items-baseline gap-1">
+              <span className="text-[30px] font-black text-[#103575]">{requests.length}</span>
+              <span className="text-sm font-bold text-slate-700">명</span>
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              재학생 {requests.length}명 · 선배 {doneCount}명 · 학생총회 참여 예정 {requests.length}명
             </p>
           </div>
-        </section>
 
-        {/* 성결대 스타일 라운드 카드 액션 버튼 3개 */}
-        <section className="px-4 pt-4 grid grid-cols-1 gap-2.5">
+          {/* 교통비 지원 신청 버튼 */}
           <button
-            onClick={() => setModal('write')}
-            className="w-full bg-[#1B56B8] hover:bg-[#103575] text-white rounded-2xl px-4 py-3.5 flex items-center justify-between shadow-sm transition"
+            onClick={() => (user ? setModal('write') : setModal('select'))}
+            className="w-full text-left rounded-2xl bg-[#1D54B5] hover:bg-[#17428F] text-white p-5 shadow-md flex items-center justify-between transition"
           >
-            <div className="text-left">
-              <p className="text-[14px] font-extrabold">교통비 지원 신청</p>
-              <p className="text-[11px] text-white/80">재학생(@sungkyul.ac.kr) 인증 후 요청글 등록</p>
+            <div>
+              <p className="text-[17px] font-extrabold text-white">교통비 지원 신청</p>
+              <p className="text-xs text-white/85 mt-1">
+                Google 로그인 · 재학생 인증 후 요청글 등록
+              </p>
             </div>
-            <span className="text-lg font-bold text-[#FFD117]">↗</span>
+            <span className="w-7 h-7 rounded-md bg-white/20 flex items-center justify-center text-white text-sm font-bold">
+              ↗
+            </span>
           </button>
 
+          {/* 지원 요청 목록 보기 버튼 */}
           <button
-            onClick={() => setActiveTab('requests')}
-            className="w-full bg-white hover:bg-slate-50 text-[#103575] border-2 border-[#1B56B8]/30 rounded-2xl px-4 py-3.5 flex items-center justify-between shadow-sm transition"
+            onClick={() => setModal('list')}
+            className="w-full text-left rounded-2xl bg-white hover:bg-slate-50 text-slate-900 p-5 border border-slate-200 shadow-sm flex items-center justify-between transition"
           >
-            <div className="text-left">
-              <p className="text-[14px] font-extrabold">지원 요청 목록 보기</p>
-              <p className="text-[11px] text-slate-500">후배들의 이동 경로와 예상 교통비 확인 · 1:1 매칭</p>
+            <div>
+              <p className="text-[17px] font-extrabold text-[#103575]">지원 요청 목록 보기</p>
+              <p className="text-xs text-slate-500 mt-1">
+                후배들의 이동 경로와 예상 교통비 확인 · 1:1 매칭
+              </p>
             </div>
-            <span className="text-lg font-bold text-[#1B56B8]">↗</span>
+            <span className="w-7 h-7 rounded-md bg-blue-50 flex items-center justify-center text-[#1B56B8] text-sm font-bold">
+              ↗
+            </span>
           </button>
 
+          {/* 로그인 및 사용법 가이드 바로가기 버튼 */}
           <button
-            onClick={() => setActiveTab('carpool')}
-            className="w-full bg-white hover:bg-slate-50 text-[#991B1B] border-2 border-[#D92027]/25 rounded-2xl px-4 py-3.5 flex items-center justify-between shadow-sm transition"
+            onClick={() => setModal('guide')}
+            className="w-full text-left rounded-2xl bg-amber-50 hover:bg-amber-100 text-slate-900 p-4 border border-amber-200 flex items-center justify-between transition"
           >
-            <div className="text-left">
-              <p className="text-[14px] font-extrabold">동승 지원 (카풀)</p>
-              <p className="text-[11px] text-slate-500">학생총회 당일 안양·캠퍼스 방면 선배님 무료 동승 안내</p>
+            <div>
+              <p className="text-sm font-extrabold text-amber-900">📖 로그인 방법 · 사용법 가이드</p>
+              <p className="text-xs text-amber-800/80 mt-0.5">
+                재학생·졸업생 인증 절차와 1:1 후원 방법 안내
+              </p>
             </div>
-            <span className="text-lg font-bold text-[#D92027]">↗</span>
+            <span className="text-amber-700 font-bold text-sm">보기</span>
           </button>
-        </section>
 
-        {/* 탭 바 */}
-        <nav className="mt-5 px-3 border-b border-slate-200 bg-white flex items-center gap-4 overflow-x-auto">
-          {([
-            ['requests', '🤝 후원 요청'],
-            ['carpool', '🚗 태워 주기'],
-            ['prepay', '🎁 선결제'],
-            ['terms', '📜 이용약관 · 내 정보'],
-          ] as const).map(([key, label]) => (
-            <button
-              key={key}
-              onClick={() => setActiveTab(key)}
-              className={`py-3 text-[12.5px] whitespace-nowrap border-b-2 transition ${
-                activeTab === key ? 'border-[#1B56B8] text-[#1B56B8] font-extrabold' : 'border-transparent text-slate-500 font-semibold'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
-
-        {/* 탭 본문 */}
-        <main className="px-4 py-4 space-y-3.5">
-          {activeTab === 'requests' && (
-            <>
-              <div className="flex items-center justify-between">
-                <h3 className="text-[14.5px] font-extrabold text-[#103575]">후원 요청 목록 ({requests.length}건)</h3>
-                <button onClick={() => setModal('write')} className="text-[11px] font-bold bg-[#D92027] text-white px-2.5 py-1.5 rounded-lg">
-                  + 요청글 쓰기
-                </button>
-              </div>
-
-              {requests.length === 0 ? (
-                <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center space-y-1.5">
-                  <p className="text-[13.5px] font-extrabold text-slate-800">현재 등록된 지원 요청이 없습니다.</p>
-                  <p className="text-[11.5px] text-slate-500">재학생 로그인 후 첫 번째 교통비 지원을 요청해 보세요.</p>
-                </div>
-              ) : (
-                requests.map((r) => (
-                  <div key={r.id} className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2 shadow-sm">
-                    <div className="flex justify-between items-start">
-                      <div>
-                        <p className="text-lg font-extrabold text-[#D92027]">{r.estimated_fare.toLocaleString()}원</p>
-                        <p className="text-xs font-bold text-slate-800 mt-0.5">📍 {r.route_text}</p>
-                      </div>
-                      <div className="flex gap-1 flex-wrap justify-end">
-                        {r.transport_types.map((t) => (
-                          <span key={t} className="text-[10px] font-bold bg-[#EEF4FC] text-[#1B56B8] px-2 py-0.5 rounded">{t}</span>
-                        ))}
-                      </div>
-                    </div>
-                    <p className="text-xs text-slate-600">{r.message}</p>
-                    <div className="flex justify-between items-center pt-2 border-t border-slate-100">
-                      <span className="text-[10px] text-slate-400">계좌는 매칭 시 5분간 공개</span>
-                      <button onClick={() => handleMatch(r)} className="px-3.5 py-1.5 rounded-lg bg-[#1B56B8] text-white text-xs font-bold">
-                        1:1 매칭
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-
-              {/* 응원 / 감사 인사 피드 (비로그인 공개) */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
-                <h4 className="text-[13px] font-extrabold text-[#103575]">응원 · 도착 인증 & 감사 인사 ({reviews.length}개)</h4>
-                {reviews.length === 0 ? (
-                  <p className="text-xs text-slate-400 text-center py-3">아직 등록된 감사 인사가 없습니다.</p>
-                ) : (
-                  reviews.map((rev) => (
-                    <div key={rev.id} className="border-t border-slate-100 pt-2">
-                      <img src={rev.proof_img_url} alt="도착 인증" className="w-full h-36 object-cover rounded-xl mb-1.5" />
-                      <p className="text-xs text-slate-700">{rev.thank_you_message}</p>
-                    </div>
-                  ))
-                )}
-              </div>
-            </>
-          )}
-
-          {activeTab === 'carpool' && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center text-xs text-slate-500">
-              현재 등록된 태워 주기(무료 동승) 글이 없습니다.
-            </div>
-          )}
-
-          {activeTab === 'prepay' && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center text-xs text-slate-500">
-              아직 등록된 선결제 공지가 없습니다.
-            </div>
-          )}
-
-          {activeTab === 'terms' && (
-            <div className="space-y-3">
-              <div className="bg-white rounded-2xl border border-slate-200 p-4">
-                <p className="text-xs font-bold text-[#1B56B8]">{user ? '로그인됨' : '비로그인 상태'}</p>
-                <p className="text-sm font-extrabold text-slate-800 mt-0.5">{user ? user.email : '로그인이 필요합니다'}</p>
-              </div>
-              <button onClick={() => setModal('terms')} className="w-full bg-white rounded-2xl border border-slate-200 p-4 text-left text-xs font-extrabold text-[#103575]">
-                성결대학교 학생총회 지원 이용약관 전문 보기 (제1조 ~ 제21조)
-              </button>
-            </div>
-          )}
+          {/* 이용약관 전문 버튼 */}
+          <button
+            onClick={() => setModal('terms')}
+            className="w-full py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#103575] text-xs font-extrabold transition"
+          >
+            성결대학교 학생총회 지원 이용약관 전문 보기 (제1조 ~ 제21조)
+          </button>
         </main>
 
-        {/* 하단 고정 4탭 바 */}
-        <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[440px] h-16 bg-white/95 backdrop-blur border-t border-slate-200 grid grid-cols-4 z-40">
-          {([
-            ['requests', '🏠', '후원 목록'],
-            ['carpool', '🚗', '태워 주기'],
-            ['prepay', '🎁', '선결제'],
-            ['terms', '📜', '약관·내 정보'],
-          ] as const).map(([key, icon, label]) => (
-            <button
-              key={key}
-              onClick={() => setActiveTab(key)}
-              className={`flex flex-col items-center justify-center text-[11px] font-bold ${activeTab === key ? 'text-[#1B56B8]' : 'text-slate-500'}`}
-            >
-              <span className="text-lg">{icon}</span>
-              <span>{label}</span>
-            </button>
-          ))}
+        {/* 하단 탭 바 */}
+        <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] bg-white border-t border-slate-200 flex justify-around py-2 z-30">
+          <button
+            onClick={() => { setActiveTab('list'); setModal('list'); }}
+            className={`flex flex-col items-center text-[11px] font-bold ${activeTab === 'list' ? 'text-[#1B56B8]' : 'text-slate-500'}`}
+          >
+            <span className="text-base">🏠</span>
+            후원 목록
+          </button>
+          <button
+            onClick={() => { setActiveTab('carpool'); alert('무료 카풀 게시판은 준비 중입니다.'); }}
+            className={`flex flex-col items-center text-[11px] font-bold ${activeTab === 'carpool' ? 'text-[#1B56B8]' : 'text-slate-500'}`}
+          >
+            <span className="text-base">🚗</span>
+            태워 주기
+          </button>
+          <button
+            onClick={() => { setActiveTab('prepay'); alert('선결제 안내 페이지는 준비 중입니다.'); }}
+            className={`flex flex-col items-center text-[11px] font-bold ${activeTab === 'prepay' ? 'text-[#1B56B8]' : 'text-slate-500'}`}
+          >
+            <span className="text-base">🎁</span>
+            선결제
+          </button>
+          <button
+            onClick={() => { setActiveTab('info'); setModal(user ? 'account' : 'terms'); }}
+            className={`flex flex-col items-center text-[11px] font-bold ${activeTab === 'info' ? 'text-[#1B56B8]' : 'text-slate-500'}`}
+          >
+            <span className="text-base">📜</span>
+            약관·내 정보
+          </button>
         </nav>
 
-        {/* 모달 영역 */}
+        {/* ===== 공용 모달 (바깥 공백 클릭 시 닫힘) ===== */}
         {modal && (
-          <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-end sm:items-center justify-center">
-            <div className="bg-white w-full max-w-[440px] max-h-[88vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 space-y-3">
+          <div
+            onClick={() => setModal(null)}
+            className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[420px] max-h-[85vh] overflow-y-auto bg-white text-slate-900 rounded-3xl p-5 shadow-2xl space-y-3.5"
+            >
+              {/* 로그인 모달 */}
               {modal === 'select' && (
                 <>
                   <div className="flex justify-between items-center">
-                    <h3 className="font-extrabold text-[#103575]">로그인 유형 선택</h3>
-                    <button onClick={() => setModal(null)}>✕</button>
+                    <h3 className="font-extrabold text-[#103575] text-base">로그인</h3>
+                    <button onClick={() => setModal(null)} className="text-slate-500 text-lg font-bold px-1">✕</button>
                   </div>
-                  <button onClick={() => setModal('student')} className="w-full p-4 rounded-2xl border-2 border-[#1B56B8] bg-[#EEF4FC] text-left">
-                    <p className="text-sm font-extrabold text-[#103575]">🎓 재학생 인증 & 로그인</p>
-                    <p className="text-xs text-slate-600">성결대 계정(@sungkyul.ac.kr) + 모바일 ID OCR</p>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Google 계정으로 간편하게 로그인한 뒤, 계정 유형에 따라{' '}
+                    <strong>재학생(모바일 ID)</strong> 또는 <strong>졸업생(졸업증명서)</strong> 인증을 진행합니다.
+                  </p>
+                  <button
+                    onClick={handleGoogleLogin}
+                    className="w-full py-3.5 rounded-2xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-900 text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition"
+                  >
+                    <span>Google 계정으로 계속하기</span>
                   </button>
-                  <button onClick={() => setModal('alumni')} className="w-full p-4 rounded-2xl border-2 border-[#D92027] bg-[#FEF2F2] text-left">
-                    <p className="text-sm font-extrabold text-[#991B1B]">🤝 졸업생(선배) 로그인</p>
-                    <p className="text-xs text-slate-600">일반 Google 계정(@gmail.com 등)</p>
-                  </button>
+                  <p className="text-[11px] text-slate-500 text-center">
+                    재학생은 <strong>@sungkyul.ac.kr</strong> 계정으로 로그인해 주세요.
+                  </p>
+                  <div className="pt-2 border-t border-slate-100">
+                    <input
+                      value={adminInput}
+                      onChange={(e) => setAdminInput(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter' && adminInput.trim() === ADMIN_CODE) enterAdminMode(); }}
+                      placeholder="관리자 코드 (일반 이용자 입력 불필요)"
+                      className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 bg-white placeholder:text-slate-400"
+                    />
+                  </div>
                 </>
               )}
 
+              {/* 재학생 OCR 인증 모달 */}
               {modal === 'student' && (
                 <>
                   <div className="flex justify-between items-center">
-                    <h3 className="font-extrabold text-[#103575]">재학생 인증 & 로그인</h3>
-                    <button onClick={() => setModal(null)}>✕</button>
+                    <h3 className="font-extrabold text-[#103575]">재학생 인증 (모바일 ID)</h3>
+                    <button onClick={() => setModal(null)} className="text-slate-500 text-lg font-bold px-1">✕</button>
                   </div>
-                  <input value={stuEmail} onChange={(e) => setStuEmail(e.target.value)} placeholder="성결대 이메일 (@sungkyul.ac.kr)" className="w-full border rounded-xl px-3 py-2.5 text-sm" />
+                  <p className="text-xs text-slate-600">
+                    로그인 계정: <strong>{user?.email}</strong>
+                  </p>
                   <div className="grid grid-cols-2 gap-2">
-                    <input value={stuName} onChange={(e) => setStuName(e.target.value)} placeholder="성명" className="border rounded-xl px-3 py-2 text-sm" />
-                    <input value={stuNumber} onChange={(e) => setStuNumber(e.target.value)} placeholder="학번 8자리" className="border rounded-xl px-3 py-2 text-sm" />
+                    <input
+                      value={stuName}
+                      onChange={(e) => setStuName(e.target.value)}
+                      placeholder="성명"
+                      className="border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-900 bg-white placeholder:text-slate-400"
+                    />
+                    <input
+                      value={stuNumber}
+                      onChange={(e) => setStuNumber(e.target.value)}
+                      placeholder="학번 8자리"
+                      className="border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-900 bg-white placeholder:text-slate-400"
+                    />
                   </div>
-                  <input type="file" accept="image/*" onChange={(e) => setStuFile(e.target.files?.[0] || null)} className="w-full text-xs border border-dashed border-[#1B56B8] rounded-xl p-2.5" />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => setStuFile(e.target.files?.[0] || null)}
+                    className="w-full text-xs text-slate-900 bg-white border border-dashed border-[#1B56B8] rounded-xl p-2.5"
+                  />
                   {ocrStatus && <p className="text-xs font-bold text-[#1B56B8]">{ocrStatus}</p>}
-                  <button disabled={isLoading} onClick={handleStudentLogin} className="w-full py-3 rounded-xl bg-[#1B56B8] text-white text-sm font-extrabold">
-                    {isLoading ? '판독 중...' : 'OCR 판독 후 인증 메일 받기'}
+                  <button
+                    disabled={isLoading}
+                    onClick={() => handleVerifyDocument('student')}
+                    className="w-full py-3 rounded-xl bg-[#1B56B8] text-white text-sm font-extrabold"
+                  >
+                    {isLoading ? '판독 중...' : '모바일 ID 판독 및 인증 완료'}
                   </button>
                 </>
               )}
 
+              {/* 졸업생 OCR 인증 모달 */}
               {modal === 'alumni' && (
                 <>
                   <div className="flex justify-between items-center">
-                    <h3 className="font-extrabold text-[#991B1B]">졸업생(선배) 로그인</h3>
-                    <button onClick={() => setModal(null)}>✕</button>
+                    <h3 className="font-extrabold text-[#991B1B]">졸업생 인증 (졸업증명서)</h3>
+                    <button onClick={() => setModal(null)} className="text-slate-500 text-lg font-bold px-1">✕</button>
                   </div>
-                  <input value={aluEmail} onChange={(e) => setAluEmail(e.target.value)} placeholder="일반 Google 계정 (예: senior@gmail.com)" className="w-full border rounded-xl px-3 py-2.5 text-sm" />
-                  <button onClick={handleAlumniLogin} className="w-full py-3 rounded-xl bg-[#D92027] text-white text-sm font-extrabold">
-                    일반 이메일로 로그인 메일 받기
+                  <p className="text-xs text-slate-600">
+                    로그인 계정: <strong>{user?.email}</strong>
+                  </p>
+                  <input
+                    value={stuName}
+                    onChange={(e) => setStuName(e.target.value)}
+                    placeholder="성명 (선택)"
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-900 bg-white placeholder:text-slate-400"
+                  />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => setStuFile(e.target.files?.[0] || null)}
+                    className="w-full text-xs text-slate-900 bg-white border border-dashed border-[#D92027] rounded-xl p-2.5"
+                  />
+                  {ocrStatus && <p className="text-xs font-bold text-[#D92027]">{ocrStatus}</p>}
+                  <button
+                    disabled={isLoading}
+                    onClick={() => handleVerifyDocument('alumni')}
+                    className="w-full py-3 rounded-xl bg-[#D92027] text-white text-sm font-extrabold"
+                  >
+                    {isLoading ? '판독 중...' : '졸업증명서 판독 및 인증 완료'}
                   </button>
                 </>
               )}
 
+              {/* 교통비 지원 요청 작성 모달 (다크모드 흰 글씨 완벽 방지) */}
               {modal === 'write' && (
                 <>
                   <div className="flex justify-between items-center">
-                    <h3 className="font-extrabold text-[#103575]">교통비 지원 요청 작성</h3>
-                    <button onClick={() => setModal(null)}>✕</button>
+                    <h3 className="font-extrabold text-[#103575] text-base">교통비 지원 요청 작성</h3>
+                    <button onClick={() => setModal(null)} className="text-slate-500 text-lg font-bold px-1">✕</button>
                   </div>
-                  <div className="grid grid-cols-4 gap-1.5">
+                  <div className="grid grid-cols-4 gap-2">
                     {['버스', '지하철', '비행기', '택시'].map((t) => (
                       <button
                         key={t}
-                        type="button"
-                        onClick={() => toggleTransport(t)}
-                        className={`py-2 rounded-lg text-xs font-bold border ${transports.includes(t) ? 'bg-[#1B56B8] text-white border-[#1B56B8]' : 'bg-white text-slate-600'}`}
+                        onClick={() => setTransport(t)}
+                        className={`py-2 rounded-xl text-xs font-bold border transition ${
+                          transport === t
+                            ? 'bg-[#103575] text-white border-[#103575]'
+                            : 'bg-white text-slate-800 border-slate-300'
+                        }`}
                       >
                         {t}
                       </button>
                     ))}
                   </div>
-              <input
-  value={routeText}
-  onChange={(e) => setRouteText(e.target.value)}
-  placeholder="이동 경로 (예: 서울역 ~ 성결대학교)"
-  className="w-full border rounded-xl px-3 py-2.5 text-sm"
-/>
+                  <input
+                    value={routeText}
+                    onChange={(e) => setRouteText(e.target.value)}
+                    placeholder="이동 경로 (예: 서울역 ~ 성결대학교)"
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm text-slate-900 bg-white placeholder:text-slate-400"
+                  />
                   <input
                     type="number"
                     value={fare}
                     onChange={(e) => setFare(e.target.value)}
                     placeholder="예상 교통비 (1,000 ~ 200,000원)"
-                    className="w-full border rounded-xl px-3 py-2.5 text-sm"
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm text-slate-900 bg-white placeholder:text-slate-400"
                   />
                   <div className="grid grid-cols-3 gap-2">
                     <select
                       value={bankName}
                       onChange={(e) => setBankName(e.target.value)}
-                      className="border rounded-xl px-2 py-2 text-xs"
+                      className="border border-slate-300 rounded-xl px-2 py-2 text-xs text-slate-900 bg-white"
                     >
-                      <option value="카카오뱅크">카카오뱅크</option>
-                      <option value="토스뱅크">토스뱅크</option>
-                      <option value="케이뱅크">케이뱅크</option>
-                      <option value="국민은행">KB국민은행</option>
-                      <option value="신한은행">신한은행</option>
-                      <option value="우리은행">우리은행</option>
-                      <option value="하나은행">하나은행</option>
-                      <option value="농협은행">NH농협은행</option>
-                      <option value="기업은행">IBK기업은행</option>
-                      <option value="SC제일은행">SC제일은행</option>
-                      <option value="한국씨티은행">한국씨티은행</option>
-                      <option value="iM뱅크(대구)">iM뱅크(대구)</option>
-                      <option value="부산은행">BNK부산은행</option>
-                      <option value="경남은행">BNK경남은행</option>
-                      <option value="광주은행">광주은행</option>
-                      <option value="전북은행">전북은행</option>
-                      <option value="제주은행">제주은행</option>
-                      <option value="수협은행">Sh수협은행</option>
-                      <option value="새마을금고">새마을금고</option>
-                      <option value="신협">신협</option>
-                      <option value="우체국">우체국</option>
-                      <option value="산업은행">KDB산업은행</option>
+                      {BANKS.map((b) => (
+                        <option key={b} value={b} className="text-slate-900 bg-white">
+                          {b}
+                        </option>
+                      ))}
                     </select>
                     <input
                       value={accountNumber}
                       onChange={(e) => setAccountNumber(e.target.value)}
                       placeholder="본인 명의 계좌번호"
-                      className="col-span-2 border rounded-xl px-3 py-2 text-xs"
+                      className="col-span-2 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 bg-white placeholder:text-slate-400"
                     />
                   </div>
-                  <textarea value={writeMsg} onChange={(e) => setWriteMsg(e.target.value)} rows={2} placeholder="요청 메시지를 작성해 주세요." className="w-full border rounded-xl px-3 py-2 text-sm" />
-                  <button onClick={handleCreateRequest} className="w-full py-3 rounded-xl bg-[#D92027] text-white text-sm font-extrabold">지원 요청 등록하기</button>
+                  <textarea
+                    value={writeMsg}
+                    onChange={(e) => setWriteMsg(e.target.value)}
+                    rows={3}
+                    placeholder="요청 메시지를 작성해 주세요."
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm text-slate-900 bg-white placeholder:text-slate-400"
+                  />
+                  <button
+                    disabled={isLoading}
+                    onClick={handleCreateRequest}
+                    className="w-full py-3 rounded-xl bg-[#D92027] hover:bg-[#b91c1c] text-white text-sm font-extrabold"
+                  >
+                    {isLoading ? '등록 중...' : '지원 요청 등록하기'}
+                  </button>
                 </>
               )}
 
-            {modal === 'terms' && (
+              {/* 지원 요청 목록 모달 */}
+              {modal === 'list' && (
+                <>
+                  <div className="flex justify-between items-center border-b pb-2">
+                    <h3 className="font-extrabold text-[#103575]">지원 요청 목록 ({requests.length}건)</h3>
+                    <button onClick={() => setModal(null)} className="text-slate-500 text-lg font-bold px-1">✕</button>
+                  </div>
+                  {requests.length === 0 ? (
+                    <p className="text-xs text-slate-500 py-8 text-center">
+                      아직 등록된 교통비 지원 요청이 없습니다.
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {requests.map((r) => (
+                        <div key={r.id} className="border border-slate-200 rounded-2xl p-3.5 bg-slate-50">
+                          <div className="flex justify-between items-center">
+                            <span className="text-xs font-extrabold text-[#1B56B8]">{r.transport}</span>
+                            <span className="text-sm font-black text-[#103575]">
+                              {Number(r.fare).toLocaleString()}원
+                            </span>
+                          </div>
+                          <p className="mt-1 text-sm font-bold text-slate-900">{r.route}</p>
+                          {r.message && <p className="mt-1 text-xs text-slate-600">{r.message}</p>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* 로그인 방법 & 사용법 가이드 모달 */}
+              {modal === 'guide' && (
+                <>
+                  <div className="flex justify-between items-center border-b pb-2">
+                    <h3 className="font-extrabold text-[#103575]">로그인 방법 · 사용법 가이드</h3>
+                    <button onClick={() => setModal(null)} className="text-slate-500 text-lg font-bold px-1">✕</button>
+                  </div>
+                  <div className="text-xs text-slate-700 leading-relaxed space-y-3">
+                    <div className="bg-blue-50 p-3 rounded-xl">
+                      <p className="font-extrabold text-[#103575] mb-1">1. 로그인 및 본인 인증 방법</p>
+                      <p>• <strong>재학생:</strong> 상단 [로그인] → Google 계정(<strong>@sungkyul.ac.kr</strong>) 로그인 → 모바일 ID 사진 업로드로 자동 인증</p>
+                      <p>• <strong>졸업생(선배):</strong> 일반 Google 계정 로그인 → 졸업증명서 사진 업로드로 자동 인증</p>
+                    </div>
+                    <div className="bg-amber-50 p-3 rounded-xl">
+                      <p className="font-extrabold text-amber-900 mb-1">2. 재학생 교통비 지원 신청</p>
+                      <p>• 메인 화면의 <strong>[교통비 지원 신청]</strong> 버튼 클릭</p>
+                      <p>• 이동 수단, 출발지~도착지(예: 서울역 ~ 성결대학교), 예상 금액(1,000~200,000원), 본인 명의 계좌 입력 후 등록</p>
+                    </div>
+                    <div className="bg-slate-50 p-3 rounded-xl">
+                      <p className="font-extrabold text-slate-800 mb-1">3. 선배 1:1 후원 방법</p>
+                      <p>• <strong>[지원 요청 목록 보기]</strong>에서 후배의 이동 경로와 금액 확인</p>
+                      <p>• 매칭 후 안내되는 계좌로 직접 송금 (운영자는 후원금을 보관하지 않는 비영리 1:1 연결 플랫폼입니다.)</p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setModal(null)}
+                    className="w-full py-2.5 rounded-xl bg-[#1B56B8] text-white text-sm font-bold"
+                  >
+                    확인했어요
+                  </button>
+                </>
+              )}
+
+              {/* 내 계정 정보 모달 */}
+              {modal === 'account' && (
+                <>
+                  <div className="flex justify-between items-center border-b pb-2">
+                    <h3 className="font-extrabold text-[#103575]">내 계정</h3>
+                    <button onClick={() => setModal(null)} className="text-slate-500 text-lg font-bold px-1">✕</button>
+                  </div>
+                  <div className="text-sm text-slate-800 space-y-1.5 py-1">
+                    <p><strong>이름:</strong> {profile?.name || '미설정'}</p>
+                    <p><strong>이메일:</strong> {user?.email}</p>
+                    <p><strong>권한:</strong> {profile?.role || 'USER'}</p>
+                    <p><strong>인증 상태:</strong> {profile?.is_verified ? '✅ 인증 완료' : '⏳ 미인증'}</p>
+                  </div>
+                  <button
+                    onClick={() => setModal('guide')}
+                    className="w-full py-2.5 rounded-xl bg-amber-100 text-amber-900 text-sm font-bold"
+                  >
+                    사용법 가이드 다시 보기
+                  </button>
+                  <button
+                    onClick={handleLogout}
+                    className="w-full py-2.5 rounded-xl bg-slate-200 text-slate-800 text-sm font-bold"
+                  >
+                    로그아웃
+                  </button>
+                </>
+              )}
+
+              {/* 이용약관 전문 (제1조 ~ 제21조) */}
+              {modal === 'terms' && (
                 <>
                   <div className="flex justify-between items-center border-b pb-2 sticky top-0 bg-white">
                     <h3 className="font-extrabold text-[#103575]">이용약관 (제1조 ~ 제21조)</h3>
-                    <button onClick={() => setModal(null)}>✕</button>
+                    <button onClick={() => setModal(null)} className="text-slate-500 text-lg font-bold px-1">✕</button>
                   </div>
                   <div className="text-[11.5px] text-slate-700 leading-relaxed space-y-2.5 pr-1">
                     <p><strong>제1조(목적)</strong> 본 약관은 성결대학교 학생총회 참석을 위한 재학생 교통비 지원 및 선후배 간 1:1 매칭 플랫폼 ‘靈岩聖潔’(이하 ‘서비스’)의 이용 조건과 절차를 규정함을 목적으로 합니다.</p>
@@ -630,7 +726,12 @@ export default function HomePage() {
                     <p><strong>제20조(준거법)</strong> 본 약관의 해석과 적용은 대한민국 법령을 따릅니다.</p>
                     <p><strong>제21조(부칙)</strong> 본 약관은 성결대학교 학생총회 지원 플랫폼 서비스 개시일로부터 시행됩니다.</p>
                   </div>
-                  <button onClick={() => setModal(null)} className="w-full py-2.5 rounded-xl bg-[#1B56B8] text-white text-sm font-bold">확인</button>
+                  <button
+                    onClick={() => setModal(null)}
+                    className="w-full py-2.5 rounded-xl bg-[#1B56B8] text-white text-sm font-bold"
+                  >
+                    확인
+                  </button>
                 </>
               )}
             </div>
