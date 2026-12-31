@@ -48,6 +48,6 @@ body {
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: shimmer-gold 10s linear infinite; /* 3.2s → 8s로 변경 */
+  animation: shimmer-gold 14s linear infinite; /* 3.2s → 8s로 변경 */
   filter: drop-shadow(0 0 10px rgba(255, 209, 23, 0.45));
 }
