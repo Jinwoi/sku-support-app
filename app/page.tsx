@@ -27,7 +27,9 @@ type ModalType =
   | 'list'
   | 'terms'
   | 'guide'
-  | 'account';
+  | 'account'
+  | 'carpool'
+  | 'prepay';
 
 export default function HomePage() {
   const [user, setUser] = useState<any>(null);
@@ -68,14 +70,12 @@ export default function HomePage() {
 
         if (prof) {
           setProfile(prof);
-          // 이미 인증된 사용자가 로그인하면 사용법 가이드 안내
           if (prof.is_verified && !sessionStorage.getItem('sku_guide_shown')) {
             setModal('guide');
             sessionStorage.setItem('sku_guide_shown', '1');
           }
         }
 
-        // 미인증 사용자는 이메일 도메인에 따라 자동으로 OCR 인증 모달 열기
         if (!prof?.is_verified) {
           const email = (data.user.email || '').toLowerCase();
           if (email.endsWith('@sungkyul.ac.kr')) {
@@ -182,7 +182,7 @@ export default function HomePage() {
 
       setOcrStatus('✓ 인증이 완료되었습니다!');
       setStuFile(null);
-      setModal('guide'); // 인증 직후 사용법 가이드 자동 표시
+      setModal('guide');
     } catch (err: any) {
       alert('인증 오류: ' + (err.message || '잠시 후 다시 시도해 주세요.'));
     } finally {
@@ -240,8 +240,8 @@ export default function HomePage() {
   const progressPct = Math.min(100, Math.round((totalDelivered / goalAmount) * 100));
 
   return (
-    <div className="min-h-screen bg-[#f3f5fa] text-slate-900 pb-24 flex justify-center">
-      <div className="w-full max-w-[460px] bg-white min-h-screen shadow-xl relative">
+    <div className="min-h-screen bg-[#f3f5fa] text-slate-900 flex justify-center">
+      <div className="w-full max-w-[460px] bg-white min-h-screen shadow-xl relative pb-24">
         {/* 상단 헤더 */}
         <header className="sticky top-0 z-30 bg-[#1B4EA3] text-white px-4 py-3 flex items-center justify-between shadow-sm">
           <div className="flex items-center gap-2">
@@ -278,9 +278,9 @@ export default function HomePage() {
             className="pointer-events-none select-none absolute -right-10 -top-6 w-64 h-64 opacity-10 object-contain"
           />
           <div className="relative z-10">
-            <h1 className="text-[38px] font-black tracking-[0.14em] text-[#FBE07A] drop-shadow-sm">
-              靈岩聖潔
-            </h1>
+          <h1 className="text-[38px] font-black tracking-[0.14em] yeongam-shimmer">
+                  靈岩聖潔
+          </h1>
             <p className="mt-1 text-[15px] font-semibold text-white/95">
               성결대학교 학생총회 교통비 지원 플랫폼
             </p>
@@ -311,7 +311,7 @@ export default function HomePage() {
         </section>
 
         {/* 본문 카드 영역 */}
-        <main className="px-4 -mt-3 relative z-20 space-y-3.5">
+        <main className="px-4 -mt-3 relative z-20 space-y-3.5 pb-6">
           {/* 참여 현황 카드 */}
           <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200">
             <div className="flex items-center justify-between">
@@ -369,11 +369,14 @@ export default function HomePage() {
             className="w-full text-left rounded-2xl bg-amber-50 hover:bg-amber-100 text-slate-900 p-4 border border-amber-200 flex items-center justify-between transition"
           >
             <div>
-              <p className="text-sm font-extrabold text-amber-900">📖 로그인 방법 · 사용법 가이드</p>
-              <p className="text-xs text-amber-800/80 mt-0.5">
-                재학생·졸업생 인증 절차와 1:1 후원 방법 안내
-              </p>
-            </div>
+         <p className="text-sm font-extrabold text-amber-900 flex items-center gap-1.5">
+        <svg className="w-4 h-4 text-amber-700 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+          <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+        </svg>
+        로그인 방법 · 사용법 가이드
+      </p>
+                  </div>
             <span className="text-amber-700 font-bold text-sm">보기</span>
           </button>
 
@@ -387,37 +390,56 @@ export default function HomePage() {
         </main>
 
         {/* 하단 탭 바 */}
-        <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] bg-white border-t border-slate-200 flex justify-around py-2 z-30">
-          <button
-            onClick={() => { setActiveTab('list'); setModal('list'); }}
-            className={`flex flex-col items-center text-[11px] font-bold ${activeTab === 'list' ? 'text-[#1B56B8]' : 'text-slate-500'}`}
-          >
-            <span className="text-base">🏠</span>
-            후원 목록
-          </button>
-          <button
-            onClick={() => { setActiveTab('carpool'); alert('무료 카풀 게시판은 준비 중입니다.'); }}
-            className={`flex flex-col items-center text-[11px] font-bold ${activeTab === 'carpool' ? 'text-[#1B56B8]' : 'text-slate-500'}`}
-          >
-            <span className="text-base">🚗</span>
-            태워 주기
-          </button>
-          <button
-            onClick={() => { setActiveTab('prepay'); alert('선결제 안내 페이지는 준비 중입니다.'); }}
-            className={`flex flex-col items-center text-[11px] font-bold ${activeTab === 'prepay' ? 'text-[#1B56B8]' : 'text-slate-500'}`}
-          >
-            <span className="text-base">🎁</span>
-            선결제
-          </button>
-          <button
-            onClick={() => { setActiveTab('info'); setModal(user ? 'account' : 'terms'); }}
-            className={`flex flex-col items-center text-[11px] font-bold ${activeTab === 'info' ? 'text-[#1B56B8]' : 'text-slate-500'}`}
-          >
-            <span className="text-base">📜</span>
-            약관·내 정보
-          </button>
-        </nav>
+       <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] bg-white border-t border-slate-200 flex justify-around py-2.5 z-30">
+        <button
+          onClick={() => { setActiveTab('list'); setModal('list'); }}
+          className={`flex flex-col items-center gap-1 text-[11px] font-bold transition ${activeTab === 'list' ? 'text-[#1B56B8]' : 'text-slate-500'}`}
+        >
+          <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M3 10.5L12 3l9 7.5" />
+            <path d="M5 10v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9" />
+            <path d="M9 20v-6h6v6" />
+          </svg>
+          후원 목록
+        </button>
 
+        <button
+          onClick={() => { setActiveTab('carpool'); setModal('carpool'); }}
+          className={`flex flex-col items-center gap-1 text-[11px] font-bold transition ${activeTab === 'carpool' ? 'text-[#1B56B8]' : 'text-slate-500'}`}
+        >
+          <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M5 17h14M6 17l-1.5-5L7 7h10l2.5 5L18 17" />
+            <circle cx="7.5" cy="17.5" r="1.5" />
+            <circle cx="16.5" cy="17.5" r="1.5" />
+          </svg>
+          태워 주기
+        </button>
+
+        <button
+          onClick={() => { setActiveTab('prepay'); setModal('prepay'); }}
+          className={`flex flex-col items-center gap-1 text-[11px] font-bold transition ${activeTab === 'prepay' ? 'text-[#1B56B8]' : 'text-slate-500'}`}
+        >
+          <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3" y="8" width="18" height="4" rx="1" />
+            <path d="M12 8v13" />
+            <path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7" />
+            <path d="M7.5 8a2.5 2.5 0 0 1 0-5C9 3 12 8 12 8s3-5 4.5-5a2.5 2.5 0 0 1 0 5" />
+          </svg>
+          선결제
+        </button>
+
+        <button
+          onClick={() => { setActiveTab('info'); setModal(user ? 'account' : 'terms'); }}
+          className={`flex flex-col items-center gap-1 text-[11px] font-bold transition ${activeTab === 'info' ? 'text-[#1B56B8]' : 'text-slate-500'}`}
+        >
+          <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <path d="M14 2v6h6" />
+            <path d="M8 13h8M8 17h5" />
+          </svg>
+          약관·내 정보
+        </button>
+      </nav>
         {/* ===== 공용 모달 (바깥 공백 클릭 시 닫힘) ===== */}
         {modal && (
           <div
@@ -426,11 +448,52 @@ export default function HomePage() {
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[420px] max-h-[85vh] overflow-y-auto bg-white text-slate-900 rounded-3xl p-5 shadow-2xl space-y-3.5"
+              className="w-full max-w-[420px] max-h-[85vh] bg-white text-slate-900 rounded-3xl shadow-2xl overflow-hidden flex flex-col"
             >
+              {/* 이용약관 전문 (헤더/버튼 고정 + 본문만 스크롤) */}
+              {modal === 'terms' && (
+                <>
+                  <div className="flex justify-between items-center px-5 pt-5 pb-3 border-b bg-white shrink-0">
+                    <h3 className="font-extrabold text-[#103575]">이용약관 (제1조 ~ 제21조)</h3>
+                    <button onClick={() => setModal(null)} className="text-slate-500 text-lg font-bold px-1">✕</button>
+                  </div>
+                  <div className="overflow-y-auto px-5 py-4 text-[11.5px] text-slate-700 leading-relaxed space-y-2.5 flex-1">
+                    <p><strong>제1조(목적)</strong> 본 약관은 성결대학교 학생총회 참석을 위한 재학생 교통비 지원 및 선후배 간 1:1 매칭 플랫폼 ‘靈岩聖潔’(이하 ‘서비스’)의 이용 조건과 절차를 규정함을 목적으로 합니다.</p>
+                    <p><strong>제2조(용어의 정의)</strong> ① ‘재학생’은 성결대학교 소속으로 본인 인증을 마친 이용자입니다. ② ‘졸업생(선배)’은 동문 인증을 마친 후원 참여자입니다. ③ ‘매칭’은 지원 요청과 후원 의사가 연결된 상태를 말합니다.</p>
+                    <p><strong>제3조(운영자의 지위)</strong> 운영자는 비영리·자율 운영 주체로서 후원금을 보관·예치·중개하지 않으며, 이용자 간 직접 송금 정보만 안전하게 연결합니다(전자금융거래법 준수).</p>
+                    <p><strong>제4조(약관의 효력 및 변경)</strong> 본 약관은 서비스 화면에 게시함으로써 효력이 발생하며, 관련 법령 위반이 없는 범위 내에서 변경 시 사전 공지합니다.</p>
+                    <p><strong>제5조(서비스의 제공)</strong> 서비스는 교통비 지원 요청 등록, 1:1 매칭, 무료 동승(카풀) 안내, 도착 인증 및 감사 인사 게시 기능을 제공합니다.</p>
+                    <p><strong>제6조(서비스의 중단)</strong> 시스템 점검, 서버 장애, 학생총회 종료 등 불가피한 사유가 있는 경우 서비스 제공이 일시 중단될 수 있습니다.</p>
+                    <p><strong>제7조(구성원 인증)</strong> 재학생은 성결대학교 구글 계정(@sungkyul.ac.kr) 및 모바일 ID 판독을 통해, 졸업생은 일반 Google 계정 및 동문 인증을 통해 가입할 수 있습니다.</p>
+                    <p><strong>제8조(지원 요청의 한도)</strong> 교통비 지원 요청 금액은 실제 이동 경로에 근거한 1,000원 이상 200,000원 이하의 범위 내에서 작성해야 합니다.</p>
+                    <p><strong>제9조(송금과 입금 확인)</strong> 매칭이 성사되면 학생의 계좌 정보는 후원자에게 5분간만 제한적으로 공개되며, 후원자는 해당 금액을 직접 송금합니다.</p>
+                    <p><strong>제10조(중복 매칭 방지)</strong> 하나의 지원 요청에는 한 명의 후원자만 1:1로 매칭되며, 매칭 진행 중에는 다른 이용자의 중복 선택이 제한됩니다.</p>
+                    <p><strong>제11조(도착 인증 및 감사 인사)</strong> 지원을 받은 재학생은 학생총회 참석 후 정당한 사유가 없는 한 도착 인증 또는 감사 인사를 남길 수 있습니다.</p>
+                    <p><strong>제12조(무료 동승의 원칙)</strong> 동승 지원(카풀)은 순수한 호의에 기반한 무료 동승만을 원칙으로 하며, 어떠한 경우에도 금전적 대가를 요구할 수 없습니다.</p>
+                    <p><strong>제13조(개인정보의 보호)</strong> 운영자는 최소한의 개인정보만 수집하며, 계좌번호 등 민감 정보는 매칭 목적 외에 노출·제공하지 않습니다.</p>
+                    <p><strong>제14조(이용자의 의무)</strong> 이용자는 본인의 정확한 정보로만 참여해야 하며, 타인의 명예나 서비스의 신뢰를 훼손하는 행위를 해서는 안 됩니다.</p>
+                    <p><strong>제15조(금지행위)</strong> 명의·계좌 도용, 학생증·영수증 위변조, 대가성 카풀, 허위 요청 등록, 개인정보 무단 캡처 및 외부 유포 행위를 엄격히 금지합니다.</p>
+                    <p><strong>제16조(이용 제한 및 조치)</strong> 금지행위가 확인될 경우 운영자는 사전 통보 없이 게시물 삭제, 매칭 취소 및 계정 이용 정지 조치를 취할 수 있습니다.</p>
+                    <p><strong>제17조(게시물의 관리)</strong> 법령 또는 본 약관에 위배되거나 허위·비방 목적의 게시물은 운영자 직권으로 비공개 또는 삭제될 수 있습니다.</p>
+                    <p><strong>제18조(면책 조항)</strong> 운영자는 이용자 간 직접 송금 과정에서 발생한 착오 송금, 미송금 또는 동승 중 발생한 사고에 대하여 고의·중과실이 없는 한 책임을 지지 않습니다.</p>
+                    <p><strong>제19조(분쟁 해결)</strong> 서비스 이용과 관련한 분쟁은 이용자 간 성실한 협의를 우선으로 하며, 필요시 학생사회 내 자율 조정 절차를 따릅니다.</p>
+                    <p><strong>제20조(준거법)</strong> 본 약관의 해석과 적용은 대한민국 법령을 따릅니다.</p>
+                    <p><strong>제21조(부칙)</strong> 본 약관은 성결대학교 학생총회 지원 플랫폼 서비스 개시일로부터 시행됩니다.</p>
+                  </div>
+                  <div className="px-5 pb-5 pt-3 border-t bg-white shrink-0">
+                    <button
+                      onClick={() => setModal(null)}
+                      className="w-full py-2.5 rounded-xl bg-[#1B56B8] text-white text-sm font-bold"
+                    >
+                      확인
+                    </button>
+                  </div>
+                </>
+              )}
+
               {/* 로그인 모달 */}
               {modal === 'select' && (
-                <>
+                <div className="overflow-y-auto p-5 space-y-3.5">
                   <div className="flex justify-between items-center">
                     <h3 className="font-extrabold text-[#103575] text-base">로그인</h3>
                     <button onClick={() => setModal(null)} className="text-slate-500 text-lg font-bold px-1">✕</button>
@@ -457,12 +520,12 @@ export default function HomePage() {
                       className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 bg-white placeholder:text-slate-400"
                     />
                   </div>
-                </>
+                </div>
               )}
 
               {/* 재학생 OCR 인증 모달 */}
               {modal === 'student' && (
-                <>
+                <div className="overflow-y-auto p-5 space-y-3.5">
                   <div className="flex justify-between items-center">
                     <h3 className="font-extrabold text-[#103575]">재학생 인증 (모바일 ID)</h3>
                     <button onClick={() => setModal(null)} className="text-slate-500 text-lg font-bold px-1">✕</button>
@@ -498,12 +561,12 @@ export default function HomePage() {
                   >
                     {isLoading ? '판독 중...' : '모바일 ID 판독 및 인증 완료'}
                   </button>
-                </>
+                </div>
               )}
 
               {/* 졸업생 OCR 인증 모달 */}
               {modal === 'alumni' && (
-                <>
+                <div className="overflow-y-auto p-5 space-y-3.5">
                   <div className="flex justify-between items-center">
                     <h3 className="font-extrabold text-[#991B1B]">졸업생 인증 (졸업증명서)</h3>
                     <button onClick={() => setModal(null)} className="text-slate-500 text-lg font-bold px-1">✕</button>
@@ -531,12 +594,12 @@ export default function HomePage() {
                   >
                     {isLoading ? '판독 중...' : '졸업증명서 판독 및 인증 완료'}
                   </button>
-                </>
+                </div>
               )}
 
-              {/* 교통비 지원 요청 작성 모달 (다크모드 흰 글씨 완벽 방지) */}
+              {/* 교통비 지원 요청 작성 모달 */}
               {modal === 'write' && (
-                <>
+                <div className="overflow-y-auto p-5 space-y-3.5">
                   <div className="flex justify-between items-center">
                     <h3 className="font-extrabold text-[#103575] text-base">교통비 지원 요청 작성</h3>
                     <button onClick={() => setModal(null)} className="text-slate-500 text-lg font-bold px-1">✕</button>
@@ -602,12 +665,12 @@ export default function HomePage() {
                   >
                     {isLoading ? '등록 중...' : '지원 요청 등록하기'}
                   </button>
-                </>
+                </div>
               )}
 
               {/* 지원 요청 목록 모달 */}
               {modal === 'list' && (
-                <>
+                <div className="overflow-y-auto p-5 space-y-3.5">
                   <div className="flex justify-between items-center border-b pb-2">
                     <h3 className="font-extrabold text-[#103575]">지원 요청 목록 ({requests.length}건)</h3>
                     <button onClick={() => setModal(null)} className="text-slate-500 text-lg font-bold px-1">✕</button>
@@ -632,12 +695,53 @@ export default function HomePage() {
                       ))}
                     </div>
                   )}
-                </>
+                </div>
+              )}
+
+              {/* 카풀 (태워 주기) 모달 */}
+              {modal === 'carpool' && (
+                <div className="overflow-y-auto p-5 space-y-3.5">
+                  <div className="flex justify-between items-center border-b pb-2">
+                    <h3 className="font-extrabold text-[#103575]">무료 카풀 (태워 주기)</h3>
+                    <button onClick={() => setModal(null)} className="text-slate-500 text-lg font-bold px-1">✕</button>
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    학생총회 참석 후배를 위해 <strong>무료 동승(카풀)</strong>을 지원해 주실 선배·재학생을 연결합니다. (이용약관 제12조에 따라 금전적 대가 요구는 금지됩니다.)
+                  </p>
+                  <button
+                    onClick={() => { setTransport('카풀'); setModal(user ? 'write' : 'select'); }}
+                    className="w-full py-3 rounded-xl bg-[#1B56B8] text-white text-sm font-extrabold"
+                  >
+                    동승 요청 / 제공 글 등록하기
+                  </button>
+                </div>
+              )}
+
+              {/* 선결제 안내 모달 */}
+              {modal === 'prepay' && (
+                <div className="overflow-y-auto p-5 space-y-3.5">
+                  <div className="flex justify-between items-center border-b pb-2">
+                    <h3 className="font-extrabold text-[#103575]">선결제 안내</h3>
+                    <button onClick={() => setModal(null)} className="text-slate-500 text-lg font-bold px-1">✕</button>
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    학생총회에 참석하는 후배들을 위해 학교 인근 카페·식당 선결제 후원을 공유하는 공간입니다.
+                  </p>
+                  <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900">
+                    운영자는 후원금을 보관하지 않으며, 제휴 매장 및 인증 정보는 학생총회 공지와 함께 업데이트됩니다.
+                  </div>
+                  <button
+                    onClick={() => setModal(null)}
+                    className="w-full py-2.5 rounded-xl bg-[#1B56B8] text-white text-sm font-bold"
+                  >
+                    확인
+                  </button>
+                </div>
               )}
 
               {/* 로그인 방법 & 사용법 가이드 모달 */}
               {modal === 'guide' && (
-                <>
+                <div className="overflow-y-auto p-5 space-y-3.5">
                   <div className="flex justify-between items-center border-b pb-2">
                     <h3 className="font-extrabold text-[#103575]">로그인 방법 · 사용법 가이드</h3>
                     <button onClick={() => setModal(null)} className="text-slate-500 text-lg font-bold px-1">✕</button>
@@ -665,12 +769,12 @@ export default function HomePage() {
                   >
                     확인했어요
                   </button>
-                </>
+                </div>
               )}
 
               {/* 내 계정 정보 모달 */}
               {modal === 'account' && (
-                <>
+                <div className="overflow-y-auto p-5 space-y-3.5">
                   <div className="flex justify-between items-center border-b pb-2">
                     <h3 className="font-extrabold text-[#103575]">내 계정</h3>
                     <button onClick={() => setModal(null)} className="text-slate-500 text-lg font-bold px-1">✕</button>
@@ -693,46 +797,7 @@ export default function HomePage() {
                   >
                     로그아웃
                   </button>
-                </>
-              )}
-
-              {/* 이용약관 전문 (제1조 ~ 제21조) */}
-              {modal === 'terms' && (
-                <>
-                  <div className="flex justify-between items-center border-b pb-2 sticky top-0 bg-white">
-                    <h3 className="font-extrabold text-[#103575]">이용약관 (제1조 ~ 제21조)</h3>
-                    <button onClick={() => setModal(null)} className="text-slate-500 text-lg font-bold px-1">✕</button>
-                  </div>
-                  <div className="text-[11.5px] text-slate-700 leading-relaxed space-y-2.5 pr-1">
-                    <p><strong>제1조(목적)</strong> 본 약관은 성결대학교 학생총회 참석을 위한 재학생 교통비 지원 및 선후배 간 1:1 매칭 플랫폼 ‘靈岩聖潔’(이하 ‘서비스’)의 이용 조건과 절차를 규정함을 목적으로 합니다.</p>
-                    <p><strong>제2조(용어의 정의)</strong> ① ‘재학생’은 성결대학교 소속으로 본인 인증을 마친 이용자입니다. ② ‘졸업생(선배)’은 동문 인증을 마친 후원 참여자입니다. ③ ‘매칭’은 지원 요청과 후원 의사가 연결된 상태를 말합니다.</p>
-                    <p><strong>제3조(운영자의 지위)</strong> 운영자는 비영리·자율 운영 주체로서 후원금을 보관·예치·중개하지 않으며, 이용자 간 직접 송금 정보만 안전하게 연결합니다(전자금융거래법 준수).</p>
-                    <p><strong>제4조(약관의 효력 및 변경)</strong> 본 약관은 서비스 화면에 게시함으로써 효력이 발생하며, 관련 법령 위반이 없는 범위 내에서 변경 시 사전 공지합니다.</p>
-                    <p><strong>제5조(서비스의 제공)</strong> 서비스는 교통비 지원 요청 등록, 1:1 매칭, 무료 동승(카풀) 안내, 도착 인증 및 감사 인사 게시 기능을 제공합니다.</p>
-                    <p><strong>제6조(서비스의 중단)</strong> 시스템 점검, 서버 장애, 학생총회 종료 등 불가피한 사유가 있는 경우 서비스 제공이 일시 중단될 수 있습니다.</p>
-                    <p><strong>제7조(구성원 인증)</strong> 재학생은 성결대학교 구글 계정(@sungkyul.ac.kr) 및 모바일 ID 판독을 통해, 졸업생은 일반 Google 계정 및 동문 인증을 통해 가입할 수 있습니다.</p>
-                    <p><strong>제8조(지원 요청의 한도)</strong> 교통비 지원 요청 금액은 실제 이동 경로에 근거한 1,000원 이상 200,000원 이하의 범위 내에서 작성해야 합니다.</p>
-                    <p><strong>제9조(송금과 입금 확인)</strong> 매칭이 성사되면 학생의 계좌 정보는 후원자에게 5분간만 제한적으로 공개되며, 후원자는 해당 금액을 직접 송금합니다.</p>
-                    <p><strong>제10조(중복 매칭 방지)</strong> 하나의 지원 요청에는 한 명의 후원자만 1:1로 매칭되며, 매칭 진행 중에는 다른 이용자의 중복 선택이 제한됩니다.</p>
-                    <p><strong>제11조(도착 인증 및 감사 인사)</strong> 지원을 받은 재학생은 학생총회 참석 후 정당한 사유가 없는 한 도착 인증 또는 감사 인사를 남길 수 있습니다.</p>
-                    <p><strong>제12조(무료 동승의 원칙)</strong> 동승 지원(카풀)은 순수한 호의에 기반한 무료 동승만을 원칙으로 하며, 어떠한 경우에도 금전적 대가를 요구할 수 없습니다.</p>
-                    <p><strong>제13조(개인정보의 보호)</strong> 운영자는 최소한의 개인정보만 수집하며, 계좌번호 등 민감 정보는 매칭 목적 외에 노출·제공하지 않습니다.</p>
-                    <p><strong>제14조(이용자의 의무)</strong> 이용자는 본인의 정확한 정보로만 참여해야 하며, 타인의 명예나 서비스의 신뢰를 훼손하는 행위를 해서는 안 됩니다.</p>
-                    <p><strong>제15조(금지행위)</strong> 명의·계좌 도용, 학생증·영수증 위변조, 대가성 카풀, 허위 요청 등록, 개인정보 무단 캡처 및 외부 유포 행위를 엄격히 금지합니다.</p>
-                    <p><strong>제16조(이용 제한 및 조치)</strong> 금지행위가 확인될 경우 운영자는 사전 통보 없이 게시물 삭제, 매칭 취소 및 계정 이용 정지 조치를 취할 수 있습니다.</p>
-                    <p><strong>제17조(게시물의 관리)</strong> 법령 또는 본 약관에 위배되거나 허위·비방 목적의 게시물은 운영자 직권으로 비공개 또는 삭제될 수 있습니다.</p>
-                    <p><strong>제18조(면책 조항)</strong> 운영자는 이용자 간 직접 송금 과정에서 발생한 착오 송금, 미송금 또는 동승 중 발생한 사고에 대하여 고의·중과실이 없는 한 책임을 지지 않습니다.</p>
-                    <p><strong>제19조(분쟁 해결)</strong> 서비스 이용과 관련한 분쟁은 이용자 간 성실한 협의를 우선으로 하며, 필요시 학생사회 내 자율 조정 절차를 따릅니다.</p>
-                    <p><strong>제20조(준거법)</strong> 본 약관의 해석과 적용은 대한민국 법령을 따릅니다.</p>
-                    <p><strong>제21조(부칙)</strong> 본 약관은 성결대학교 학생총회 지원 플랫폼 서비스 개시일로부터 시행됩니다.</p>
-                  </div>
-                  <button
-                    onClick={() => setModal(null)}
-                    className="w-full py-2.5 rounded-xl bg-[#1B56B8] text-white text-sm font-bold"
-                  >
-                    확인
-                  </button>
-                </>
+                </div>
               )}
             </div>
           </div>
