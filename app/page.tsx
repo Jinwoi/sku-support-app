@@ -949,9 +949,9 @@ export default function HomePage() {
 
         {/* 하단 탭 바 */}
         <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] bg-white border-t border-slate-200 flex justify-around py-2.5 z-30">
-          <button
-            onClick={() => setView('requests')}
-            className={`flex flex-col items-center gap-1 text-[11px] font-bold transition ${view === 'requests' || view === 'home' ? 'text-[#1B56B8]' : 'text-slate-500'}`}
+        <button
+            onClick={() => setView('home')}
+            className={`flex flex-col items-center gap-1 text-[11px] font-bold transition ${view === 'home' || view === 'requests' ? 'text-[#1B56B8]' : 'text-slate-500'}`}
           >
             <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M3 10.5L12 3l9 7.5" />
