@@ -459,7 +459,7 @@ export default function HomePage() {
                 className="pointer-events-none select-none absolute -right-10 -top-6 w-64 h-64 opacity-10 object-contain"
               />
               <div className="relative z-10">
-                <h1 className="text-[38px] font-black tracking-[0.14em] yeongam-shimmer">
+                <h1 className="text-[42px] font-gungsuh text-white leading-tight">
                   靈岩聖潔
                 </h1>
                 <p className="mt-1 text-[15px] font-semibold text-white/95">
@@ -530,7 +530,9 @@ export default function HomePage() {
               {/* 함께하는 성결인 통계 카드 */}
               <section className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex items-center justify-between">
                 <div>
-                  <p className="text-xs font-bold text-slate-500">함께하는 성결인</p>
+                  <p className="text-xs font-bold text-slate-500">
+                  함께하는 <span className="font-gungsuh text-[#103575] text-[14px] tracking-[0.08em]">聖潔人</span>
+                </p>
                   <p className="text-[28px] font-black text-[#103575] leading-tight mt-0.5">
                     {requests.length + carpools.length}
                     <span className="text-sm font-bold text-slate-700 ml-0.5">명</span>
