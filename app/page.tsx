@@ -283,7 +283,7 @@ export default function HomePage() {
     try {
       const { error } = await supabase.from('requests').insert({
         user_id: user.id,
-        author_name: displayAuthor, // 실명 대신 '컴퓨터공학과 25학번' 또는 마스킹 저장
+        author_name: displayAuthor,
         transport,
         route: routeText.trim(),
         fare: fareNum,
@@ -397,25 +397,29 @@ export default function HomePage() {
     carpoolTab === 'ALL' ? true : c.carpool_type === carpoolTab
   );
 
+  const totalDelivered = requests
+    .filter((r) => r.status === 'DONE')
+    .reduce((sum, r) => sum + Number(r.fare || 0), 0);
   const doneCount = requests.filter((r) => r.status === 'DONE').length;
+  const goalAmount = 5000000;
+  const progressPct = Math.min(100, Math.round((totalDelivered / goalAmount) * 100));
 
   return (
     <div className="min-h-screen bg-[#eef2f8] text-slate-900 flex justify-center">
       <div className="w-full max-w-[460px] bg-[#f4f7fc] min-h-screen shadow-xl relative pb-24">
-        {/* 상단 화이트 헤더 */}
-        <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between">
+        {/* 상단 블루 헤더 (기존 로고 유지) */}
+        <header className="sticky top-0 z-30 bg-[#1B4EA3] text-white px-4 py-3 flex items-center justify-between shadow-sm">
           <button onClick={() => setView('home')} className="flex items-center gap-2 text-left">
             <img
               src="/sku-logo.png"
               alt="성결대학교 로고"
-              className="w-8 h-8 rounded-full border border-slate-200 object-contain p-0.5 bg-white"
+              className="w-8 h-8 rounded-full bg-white object-contain p-0.5"
             />
             <div className="flex items-center gap-1.5">
-              <span className="font-extrabold text-[15px] text-slate-900 tracking-tight">성결대학교</span>
-              <span className="bg-[#1B56B8] text-white text-[10px] font-bold px-2 py-0.5 rounded">
-                학생총회 지원
-              </span>
-              <span className="bg-[#FFD117] text-[#103575] text-[10px] font-extrabold px-2 py-0.5 rounded">
+              <span className="font-extrabold text-[15px] tracking-tight">성결대학교</span>
+              <span className="text-white/60 text-xs">|</span>
+              <span className="text-[12px] font-medium text-white/95">학생총회 지원</span>
+              <span className="bg-[#FFD117] text-[#103575] text-[10px] font-extrabold px-1.5 py-0.5 rounded">
                 재학생 운영
               </span>
             </div>
@@ -423,220 +427,260 @@ export default function HomePage() {
 
           <button
             onClick={() => setView(user ? 'account' : 'login')}
-            className="text-xs font-bold bg-[#1B56B8] hover:bg-[#103575] text-white px-3.5 py-1.5 rounded-lg transition"
+            className="text-xs font-bold border border-white/70 bg-white/10 hover:bg-white/20 text-white px-3.5 py-1.5 rounded-full transition"
           >
             {user ? (user.isAdmin ? '관리자' : '내 계정') : '로그인'}
           </button>
         </header>
 
-        {/* ===== 1. 홈(메인) 페이지 (시안 기반 화이트·블루 카드형) ===== */}
+        {/* ===== 1. 홈(메인) 페이지 (영암성결·로고·후원금 총합 유지 + 새 카드형 UI) ===== */}
         {view === 'home' && (
-          <main className="p-4 space-y-3.5">
-            {/* 영암성결 학생총회 안내 카드 */}
-            <section className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
-              <div className="flex items-center gap-2">
-                <span className="bg-amber-100 text-amber-800 text-[10px] font-extrabold px-2 py-0.5 rounded">
-                  안내
-                </span>
-                <h2 className="text-[14px] font-extrabold text-[#103575]">영암성결 학생총회 안내</h2>
-              </div>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                학교를 향한 진심으로 모여주신 학우 여러분과 선배님들께 진심으로 감사드립니다.
-                본 플랫폼은 자금을 보관·중개하지 않고 선배와 후배를 1:1로 연결합니다.
-              </p>
-              <div className="bg-slate-50 rounded-xl p-3 space-y-1.5 text-[11.5px] text-slate-700">
-                <p>
-                  <strong className="text-[#1B56B8] inline-block w-14">교통비 요청</strong>
-                  증빙 영수증과 본인 명의 계좌 필수
+          <>
+            {/* 유지: 영암성결 + 배경 로고 + 누적 후원금 총합 히어로 배너 */}
+            <section className="relative bg-gradient-to-b from-[#17428F] to-[#1D54B5] text-white px-5 pt-7 pb-9 overflow-hidden">
+              <img
+                src="/sku-logo.png"
+                alt=""
+                className="pointer-events-none select-none absolute -right-10 -top-6 w-64 h-64 opacity-10 object-contain"
+              />
+              <div className="relative z-10">
+                <h1 className="text-[38px] font-black tracking-[0.14em] yeongam-shimmer">
+                  靈岩聖潔
+                </h1>
+                <p className="mt-1 text-[15px] font-semibold text-white/95">
+                  성결대학교 학생총회 교통비 지원 플랫폼
                 </p>
-                <p>
-                  <strong className="text-[#1B56B8] inline-block w-14">현장 인증</strong>
-                  교통비 지원 시 도착 인증·감사글 작성
-                </p>
-                <p>
-                  <strong className="text-[#1B56B8] inline-block w-14">입금 확인</strong>
-                  후배님은 입금 확인을 누르고 감사인사를 남겨주세요
-                </p>
-              </div>
-            </section>
 
-            {/* 함께하는 성결인 통계 카드 */}
-            <section className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex items-center justify-between">
-              <div>
-                <p className="text-xs font-bold text-slate-500">함께하는 성결인</p>
-                <p className="text-[28px] font-black text-[#103575] leading-tight mt-0.5">
-                  {requests.length + carpools.length}
-                  <span className="text-sm font-bold text-slate-700 ml-0.5">명</span>
-                </p>
-              </div>
-              <div className="text-right text-[11.5px] text-slate-600 space-y-1">
-                <p>
-                  재학생 <strong className="text-[#1B56B8]">{requests.length}명</strong> · 선배{' '}
-                  <strong className="text-[#D92027]">{doneCount}명</strong>
-                </p>
-                <p>
-                  카풀 참여 예정 <strong className="text-slate-900">{carpools.length}명</strong>
-                </p>
-              </div>
-            </section>
-
-            {/* 응원 & 감사 인사 카드 */}
-            <section className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-[14px] font-extrabold text-slate-900">
-                  응원 & 감사 인사 <span className="text-[#1B56B8]">{cheers.length}개</span>
-                </h2>
-                <span className="text-[10px] font-bold bg-blue-50 text-[#1B56B8] px-2 py-0.5 rounded-full">
-                  전체 공개
-                </span>
-              </div>
-              <div className="flex gap-2">
-                <input
-                  value={cheerInput}
-                  onChange={(e) => setCheerInput(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') handleAddCheer(); }}
-                  placeholder="선후배님께 따뜻한 한마디를 남겨주세요"
-                  className="flex-1 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 bg-white placeholder:text-slate-400"
-                />
-                <button
-                  onClick={handleAddCheer}
-                  className="px-4 py-2 rounded-xl bg-[#1B56B8] text-white text-xs font-bold shrink-0"
-                >
-                  등록
-                </button>
-              </div>
-              <div className="space-y-2.5 pt-1">
-                {cheers.map((c, idx) => (
-                  <div key={idx} className="text-xs leading-relaxed border-b border-slate-100 last:border-b-0 pb-2 last:pb-0">
-                    <p className="font-bold text-[#1B56B8]">
-                      {c.author} <span className="text-slate-400 font-normal">· {c.time}</span>
-                    </p>
-                    <p className="text-slate-700 mt-0.5">{c.text}</p>
+                <div className="mt-6 rounded-2xl bg-white/12 backdrop-blur-sm border border-white/20 p-4">
+                  <p className="text-xs text-white/85">
+                    지금까지 <strong className="text-white">{doneCount}건</strong>이 전달됐습니다.
+                  </p>
+                  <div className="mt-2 flex items-baseline gap-1">
+                    <span className="text-[34px] font-black tracking-tight text-white">
+                      {totalDelivered.toLocaleString()}
+                    </span>
+                    <span className="text-sm font-bold text-white/90">원</span>
                   </div>
-                ))}
+                  <div className="mt-4 w-full h-2 rounded-full bg-white/20 overflow-hidden">
+                    <div
+                      className="h-full bg-[#FFD117] rounded-full transition-all"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                  <div className="mt-2 flex justify-between text-xs font-semibold">
+                    <span className="text-white/80">목표 {goalAmount.toLocaleString()}원</span>
+                    <span className="text-[#FFD117]">{progressPct}% 달성</span>
+                  </div>
+                </div>
               </div>
             </section>
 
-            {/* 후원 전 인증 자료 반드시 확인 주의 박스 */}
-            <section className="bg-red-50/70 rounded-2xl p-4 border border-red-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <span className="bg-[#D92027] text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded">
-                    중요
+            {/* 신규 카드형 본문 UI */}
+            <main className="px-4 -mt-4 relative z-20 space-y-3.5 pb-6">
+              {/* 영암성결 학생총회 안내 카드 */}
+              <section className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
+                <div className="flex items-center gap-2">
+                  <span className="bg-amber-100 text-amber-800 text-[10px] font-extrabold px-2 py-0.5 rounded">
+                    안내
                   </span>
-                  <h3 className="text-xs font-extrabold text-[#991B1B]">후원 전 인증 자료 반드시 확인</h3>
+                  <h2 className="text-[14px] font-extrabold text-[#103575]">영암성결 학생총회 안내</h2>
                 </div>
-                <span className="text-[11px] font-bold text-[#D92027]">주의</span>
-              </div>
-              <ul className="text-[11.5px] text-red-900/90 space-y-1 list-disc list-inside">
-                <li><strong>현장 인증:</strong> 총회 장소가 보이는 사진과 도착 사진을 확인하세요.</li>
-                <li><strong>영수증 확인:</strong> 영수증 금액이 요청 금액보다 적거나 같은지 확인하세요.</li>
-                <li><strong>후원 연결:</strong> &apos;매칭하기&apos; 후 5분 내 송금, 초과 시 자동 해제됩니다.</li>
-              </ul>
-            </section>
-
-            {/* 자동 매칭 카드 */}
-            <section className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
-              <div>
-                <h3 className="text-sm font-extrabold text-slate-900">자동 매칭</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  금액만 정하시면 기다리는 후배와 1:1로 즉시 연결해 드려요.
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  학교를 향한 진심으로 모여주신 학우 여러분과 선배님들께 진심으로 감사드립니다.
+                  본 플랫폼은 자금을 보관·중개하지 않고 선배와 후배를 1:1로 연결합니다.
                 </p>
-              </div>
-              <button
-                onClick={() => alert('현재 등록된 요청 목록에서 1:1 매칭하기 버튼을 눌러주세요.')}
-                className="w-full py-3 rounded-xl bg-[#1B56B8] hover:bg-[#103575] text-white text-sm font-extrabold transition"
-              >
-                자동 매칭 열기
-              </button>
-            </section>
-
-            {/* 후원 요청 리스트 영역 */}
-            <section className="space-y-3 pt-1">
-              <div className="flex items-center justify-between">
-                <h3 className="text-base font-extrabold text-slate-900">
-                  후원 요청 <span className="text-[#D92027]">{filteredRequests.length}건</span>
-                </h3>
-                <button
-                  onClick={() => setView(user ? 'write' : 'login')}
-                  className="text-xs font-bold text-[#1B56B8] bg-white border border-blue-200 px-3 py-1.5 rounded-lg"
-                >
-                  + 요청글 쓰기
-                </button>
-              </div>
-
-              {/* 필터 탭 */}
-              <div className="flex gap-1.5">
-                {(['ALL', '교통', '물품', '기타'] as const).map((tab) => (
-                  <button
-                    key={tab}
-                    onClick={() => setReqFilter(tab)}
-                    className={`px-3 py-1.5 rounded-full text-xs font-bold border transition ${
-                      reqFilter === tab
-                        ? 'bg-[#1B56B8] text-white border-[#1B56B8]'
-                        : 'bg-white text-slate-600 border-slate-200'
-                    }`}
-                  >
-                    {tab === 'ALL' ? `전체 ${requests.length}` : tab === '교통' ? `교통 ${requests.length}` : `${tab} 0`}
-                  </button>
-                ))}
-              </div>
-
-              {/* 요청 카드 목록 */}
-              {filteredRequests.length === 0 ? (
-                <div className="bg-white rounded-2xl p-8 text-center text-xs text-slate-500 border border-slate-200">
-                  등록된 후원 요청이 없습니다.
+                <div className="bg-slate-50 rounded-xl p-3 space-y-1.5 text-[11.5px] text-slate-700">
+                  <p>
+                    <strong className="text-[#1B56B8] inline-block w-14">교통비 요청</strong>
+                    증빙 영수증과 본인 명의 계좌 필수
+                  </p>
+                  <p>
+                    <strong className="text-[#1B56B8] inline-block w-14">현장 인증</strong>
+                    교통비 지원 시 도착 인증·감사글 작성
+                  </p>
+                  <p>
+                    <strong className="text-[#1B56B8] inline-block w-14">입금 확인</strong>
+                    후배님은 입금 확인을 누르고 감사인사를 남겨주세요
+                  </p>
                 </div>
-              ) : (
-                <div className="space-y-3">
-                  {filteredRequests.map((r) => (
-                    <div key={r.id} className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-2">
-                      <div className="flex items-start justify-between">
-                        <div>
-                          <p className="text-xs font-extrabold text-slate-900">
-                            {r.author_name || '성결대 재학생'}
-                          </p>
-                          <p className="text-[20px] font-black text-[#D92027] leading-tight mt-0.5">
-                            {Number(r.fare).toLocaleString()}원
-                          </p>
-                        </div>
-                        <span className="text-[10.5px] font-bold bg-blue-50 text-[#1B56B8] px-2.5 py-1 rounded-full">
-                          {r.transport}
-                        </span>
-                      </div>
-                      <p className="text-xs font-bold text-slate-700">{r.route}</p>
-                      {r.message && <p className="text-xs text-slate-600 leading-relaxed">{r.message}</p>}
-                      <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-                        <span className="text-[11px] text-slate-400">계좌는 매칭 시 5분간 공개</span>
-                        <button
-                          onClick={() => {
-                            if (!user) { setView('login'); return; }
-                            alert(`${r.author_name} 학우님과 1:1 매칭 요청이 접수되었습니다.`);
-                          }}
-                          className="px-4 py-2 rounded-xl bg-[#1B56B8] text-white text-xs font-bold"
-                        >
-                          1:1 매칭하기
-                        </button>
-                      </div>
+              </section>
+
+              {/* 함께하는 성결인 통계 카드 */}
+              <section className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex items-center justify-between">
+                <div>
+                  <p className="text-xs font-bold text-slate-500">함께하는 성결인</p>
+                  <p className="text-[28px] font-black text-[#103575] leading-tight mt-0.5">
+                    {requests.length + carpools.length}
+                    <span className="text-sm font-bold text-slate-700 ml-0.5">명</span>
+                  </p>
+                </div>
+                <div className="text-right text-[11.5px] text-slate-600 space-y-1">
+                  <p>
+                    재학생 <strong className="text-[#1B56B8]">{requests.length}명</strong> · 선배{' '}
+                    <strong className="text-[#D92027]">{doneCount}명</strong>
+                  </p>
+                  <p>
+                    카풀 참여 예정 <strong className="text-slate-900">{carpools.length}명</strong>
+                  </p>
+                </div>
+              </section>
+
+              {/* 응원 & 감사 인사 카드 */}
+              <section className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-[14px] font-extrabold text-slate-900">
+                    응원 & 감사 인사 <span className="text-[#1B56B8]">{cheers.length}개</span>
+                  </h2>
+                  <span className="text-[10px] font-bold bg-blue-50 text-[#1B56B8] px-2 py-0.5 rounded-full">
+                    전체 공개
+                  </span>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    value={cheerInput}
+                    onChange={(e) => setCheerInput(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') handleAddCheer(); }}
+                    placeholder="선후배님께 따뜻한 한마디를 남겨주세요"
+                    className="flex-1 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 bg-white placeholder:text-slate-400"
+                  />
+                  <button
+                    onClick={handleAddCheer}
+                    className="px-4 py-2 rounded-xl bg-[#1B56B8] text-white text-xs font-bold shrink-0"
+                  >
+                    등록
+                  </button>
+                </div>
+                <div className="space-y-2.5 pt-1">
+                  {cheers.map((c, idx) => (
+                    <div key={idx} className="text-xs leading-relaxed border-b border-slate-100 last:border-b-0 pb-2 last:pb-0">
+                      <p className="font-bold text-[#1B56B8]">
+                        {c.author} <span className="text-slate-400 font-normal">· {c.time}</span>
+                      </p>
+                      <p className="text-slate-700 mt-0.5">{c.text}</p>
                     </div>
                   ))}
                 </div>
-              )}
-            </section>
+              </section>
 
-            {/* 하단 이용약관 텍스트 링크 */}
-            <div className="pt-4 pb-2 text-center space-y-1">
-              <button
-                onClick={() => setView('terms')}
-                className="text-[11px] text-slate-400 hover:text-slate-600 underline underline-offset-2"
-              >
-                이용약관 (제1조 ~ 제21조)
-              </button>
-              <p className="text-[10px] text-slate-300">
-                靈岩聖潔 · 성결대학교 학생총회 비영리 지원 플랫폼
-              </p>
-            </div>
-          </main>
+              {/* 후원 전 인증 자료 반드시 확인 주의 박스 */}
+              <section className="bg-red-50/70 rounded-2xl p-4 border border-red-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <span className="bg-[#D92027] text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded">
+                      중요
+                    </span>
+                    <h3 className="text-xs font-extrabold text-[#991B1B]">후원 전 인증 자료 반드시 확인</h3>
+                  </div>
+                  <span className="text-[11px] font-bold text-[#D92027]">주의</span>
+                </div>
+                <ul className="text-[11.5px] text-red-900/90 space-y-1 list-disc list-inside">
+                  <li><strong>현장 인증:</strong> 총회 장소가 보이는 사진과 도착 사진을 확인하세요.</li>
+                  <li><strong>영수증 확인:</strong> 영수증 금액이 요청 금액보다 적거나 같은지 확인하세요.</li>
+                  <li><strong>후원 연결:</strong> &apos;매칭하기&apos; 후 5분 내 송금, 초과 시 자동 해제됩니다.</li>
+                </ul>
+              </section>
+
+              {/* 자동 매칭 카드 */}
+              <section className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900">자동 매칭</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    금액만 정하시면 기다리는 후배와 1:1로 즉시 연결해 드려요.
+                  </p>
+                </div>
+                <button
+                  onClick={() => alert('아래 후원 요청 목록에서 1:1 매칭하기 버튼을 눌러주세요.')}
+                  className="w-full py-3 rounded-xl bg-[#1B56B8] hover:bg-[#103575] text-white text-sm font-extrabold transition"
+                >
+                  자동 매칭 열기
+                </button>
+              </section>
+
+              {/* 후원 요청 리스트 영역 */}
+              <section className="space-y-3 pt-1">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-base font-extrabold text-slate-900">
+                    후원 요청 <span className="text-[#D92027]">{filteredRequests.length}건</span>
+                  </h3>
+                  <button
+                    onClick={() => setView(user ? 'write' : 'login')}
+                    className="text-xs font-bold text-[#1B56B8] bg-white border border-blue-200 px-3 py-1.5 rounded-lg"
+                  >
+                    + 요청글 쓰기
+                  </button>
+                </div>
+
+                <div className="flex gap-1.5">
+                  {(['ALL', '교통', '물품', '기타'] as const).map((tab) => (
+                    <button
+                      key={tab}
+                      onClick={() => setReqFilter(tab)}
+                      className={`px-3 py-1.5 rounded-full text-xs font-bold border transition ${
+                        reqFilter === tab
+                          ? 'bg-[#1B56B8] text-white border-[#1B56B8]'
+                          : 'bg-white text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      {tab === 'ALL' ? `전체 ${requests.length}` : tab === '교통' ? `교통 ${requests.length}` : `${tab} 0`}
+                    </button>
+                  ))}
+                </div>
+
+                {filteredRequests.length === 0 ? (
+                  <div className="bg-white rounded-2xl p-8 text-center text-xs text-slate-500 border border-slate-200">
+                    등록된 후원 요청이 없습니다.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {filteredRequests.map((r) => (
+                      <div key={r.id} className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-2">
+                        <div className="flex items-start justify-between">
+                          <div>
+                            <p className="text-xs font-extrabold text-slate-900">
+                              {r.author_name || '성결대 재학생'}
+                            </p>
+                            <p className="text-[20px] font-black text-[#D92027] leading-tight mt-0.5">
+                              {Number(r.fare).toLocaleString()}원
+                            </p>
+                          </div>
+                          <span className="text-[10.5px] font-bold bg-blue-50 text-[#1B56B8] px-2.5 py-1 rounded-full">
+                            {r.transport}
+                          </span>
+                        </div>
+                        <p className="text-xs font-bold text-slate-700">{r.route}</p>
+                        {r.message && <p className="text-xs text-slate-600 leading-relaxed">{r.message}</p>}
+                        <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
+                          <span className="text-[11px] text-slate-400">계좌는 매칭 시 5분간 공개</span>
+                          <button
+                            onClick={() => {
+                              if (!user) { setView('login'); return; }
+                              alert(`${r.author_name} 학우님과 1:1 매칭 요청이 접수되었습니다.`);
+                            }}
+                            className="px-4 py-2 rounded-xl bg-[#1B56B8] text-white text-xs font-bold"
+                          >
+                            1:1 매칭하기
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              {/* 하단 이용약관 텍스트 링크 */}
+              <div className="pt-4 pb-2 text-center space-y-1">
+                <button
+                  onClick={() => setView('terms')}
+                  className="text-[11px] text-slate-400 hover:text-slate-600 underline underline-offset-2"
+                >
+                  이용약관 (제1조 ~ 제21조)
+                </button>
+                <p className="text-[10px] text-slate-300">
+                  靈岩聖潔 · 성결대학교 학생총회 비영리 지원 플랫폼
+                </p>
+              </div>
+            </main>
+          </>
         )}
 
         {/* ===== 2. 교통비 지원 요청 작성 전용 페이지 ===== */}
@@ -644,9 +688,7 @@ export default function HomePage() {
           <main className="p-5 space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
               <h2 className="text-lg font-extrabold text-[#103575]">교통비 지원 요청 작성</h2>
-              <button onClick={() => setView('home')} className="text-xs font-bold text-slate-500">
-                ← 돌아가기
-              </button>
+              <button onClick={() => setView('home')} className="text-xs font-bold text-slate-500">← 돌아가기</button>
             </div>
             <p className="text-xs text-slate-500">
               작성자 표시: <strong className="text-[#1B56B8]">{formatDisplayName(profile || { name: user?.email })}</strong> (실명은 공개되지 않습니다)
