@@ -22,6 +22,7 @@ const BANKS = [
 type PageView =
   | 'home'
   | 'write'
+  | 'proof'
   | 'carpool'
   | 'prepay'
   | 'login'
@@ -80,26 +81,15 @@ export default function HomePage() {
   const [carpools, setCarpools] = useState<any[]>([]);
   const [view, setView] = useState<PageView>('home');
 
-  // 메인 필터 / 응원 한마디
+  // 메인 필터 / 응원 게시판 (초기 더미 2건 삭제 -> 0개 시작)
   const [reqFilter, setReqFilter] = useState<'ALL' | '교통' | '물품' | '기타'>('ALL');
   const [cheerInput, setCheerInput] = useState('');
-  const [cheers, setCheers] = useState([
-    {
-      author: '컴퓨터공학과 25학번',
-      time: '방금 전',
-      text: '한성대입구역에서 성결대까지 지원해주신 선배님 덕분에 무사히 도착했습니다. 감사합니다!',
-    },
-    {
-      author: '산업경영공학과 14학번 선배',
-      time: '10분 전',
-      text: '영암성결 후배님들 응원합니다. 안전하게 다녀오세요!',
-    },
-  ]);
+  const [cheers, setCheers] = useState<{ author: string; time: string; text: string }[]>([]);
 
   // 관리자 코드 입력
   const [adminInput, setAdminInput] = useState('');
 
-  // OCR 인증 상태
+  // OCR 본인 확인 인증 상태
   const [stuNickname, setStuNickname] = useState('');
   const [stuName, setStuName] = useState('');
   const [stuDept, setStuDept] = useState('');
@@ -108,7 +98,7 @@ export default function HomePage() {
   const [ocrStatus, setOcrStatus] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  // 교통비 지원 요청 작성 상태
+  // 교통비 지원 요청 작성 상태 (증빙 사진은 도착 후 후기 단계로 이동)
   const [transport, setTransport] = useState('버스');
   const [routeText, setRouteText] = useState('');
   const [fare, setFare] = useState('');
@@ -116,7 +106,9 @@ export default function HomePage() {
   const [accountNumber, setAccountNumber] = useState('');
   const [writeMsg, setWriteMsg] = useState('');
 
-  // 증빙 사진 3종 업로드 & 자동 반려 검증 상태
+  // 도착 후 후기·감사 인사 및 증빙 사진 3종 자동 반려 검증 상태
+  const [proofTargetId, setProofTargetId] = useState<any>(null);
+  const [proofMessage, setProofMessage] = useState('');
   const [venueFile, setVenueFile] = useState<File | null>(null);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [arrivalFile, setArrivalFile] = useState<File | null>(null);
@@ -295,7 +287,7 @@ export default function HomePage() {
     }
   }
 
-  // 교통비 지원 요청 등록 + 증빙 사진 3종 자동 반려 로직
+  // 1) 교통비 지원 요청 등록 (간편 등록 — 증빙 사진은 도착 후 후기 단계에서 첨부)
   async function handleCreateRequest() {
     if (!user) {
       alert('로그인 후 이용해 주세요.');
@@ -305,6 +297,48 @@ export default function HomePage() {
     const fareNum = Number(fare);
     if (!routeText.trim() || !fareNum || fareNum < 1000 || fareNum > 200000 || !accountNumber.trim()) {
       alert('이동 경로, 예상 교통비(1,000~200,000원), 계좌번호를 모두 정확히 입력해 주세요.');
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const displayAuthor = formatDisplayName(profile || { name: user.email });
+      const { error } = await supabase.from('requests').insert({
+        user_id: user.id,
+        author_name: displayAuthor,
+        transport,
+        route: routeText.trim(),
+        fare: fareNum,
+        bank_name: bankName,
+        account_number: accountNumber.trim(),
+        message: writeMsg.trim(),
+        status: 'OPEN',
+      });
+      if (error) throw error;
+
+      alert('교통비 지원 요청이 등록되었습니다! 도착 후 [도착 인증·후기 작성]을 완료해 주세요.');
+      setRouteText('');
+      setFare('');
+      setAccountNumber('');
+      setWriteMsg('');
+      fetchRequests();
+      setView('home');
+    } catch (err: any) {
+      alert('등록 오류: ' + (err.message || '잠시 후 다시 시도해 주세요.'));
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  // 2) 도착 후 후기·감사 인사 등록 + 증빙 사진 3종 OCR 자동 반려 검증
+  async function handleSubmitProof() {
+    if (!user) {
+      alert('로그인 후 이용해 주세요.');
+      setView('login');
+      return;
+    }
+    if (!proofMessage.trim()) {
+      alert('도착 후기와 선배님께 전할 감사 인사를 입력해 주세요.');
       return;
     }
     if (!venueFile || !receiptFile || !arrivalFile) {
@@ -320,7 +354,7 @@ export default function HomePage() {
     setIsLoading(true);
     setPhotoStatus('영수증 및 증빙 사진 자동 판독 중...');
     try {
-      // 1. 결제 영수증 OCR 검증
+      // 결제 영수증 OCR 검증
       const receiptOcr = await Tesseract.recognize(receiptFile, 'kor+eng');
       const rText = (receiptOcr.data.text || '').replace(/\s+/g, '');
 
@@ -342,7 +376,7 @@ export default function HomePage() {
         return;
       }
 
-      // 2. 현장 사진 OCR 검증
+      // 현장 사진 OCR 검증
       const venueOcr = await Tesseract.recognize(venueFile, 'kor+eng');
       const vText = (venueOcr.data.text || '').replace(/\s+/g, '');
       const hasVenueKeyword =
@@ -356,29 +390,25 @@ export default function HomePage() {
       }
 
       const displayAuthor = formatDisplayName(profile || { name: user.email });
-      const { error } = await supabase.from('requests').insert({
-        user_id: user.id,
-        author_name: displayAuthor,
-        transport,
-        route: routeText.trim(),
-        fare: fareNum,
-        bank_name: bankName,
-        account_number: accountNumber.trim(),
-        message: writeMsg.trim(),
-        status: 'OPEN',
-      });
-      if (error) throw error;
 
-      setPhotoStatus('✓ 증빙 사진 판독 통과 및 등록 완료!');
-      alert('모든 증빙 사진 확인이 완료되어 교통비 지원 요청이 등록되었습니다!');
-      setRouteText('');
-      setFare('');
-      setAccountNumber('');
-      setWriteMsg('');
+      // 응원 & 감사 인사 게시판에 자동 등록
+      setCheers((prev) => [
+        { author: displayAuthor, time: '방금 전', text: proofMessage.trim() },
+        ...prev,
+      ]);
+
+      if (proofTargetId) {
+        await supabase.from('requests').update({ status: 'DONE' }).eq('id', proofTargetId);
+        fetchRequests();
+      }
+
+      setPhotoStatus('✓ 증빙 사진 확인 및 후기·감사 인사 등록 완료!');
+      alert('증빙 사진 판독을 통과하여 후기 및 감사 인사가 등록되었습니다!');
+      setProofMessage('');
+      setProofTargetId(null);
       setVenueFile(null);
       setReceiptFile(null);
       setArrivalFile(null);
-      fetchRequests();
       setView('home');
     } catch (err: any) {
       setPhotoStatus('✗ 판독 또는 등록 중 오류가 발생했습니다.');
@@ -386,6 +416,22 @@ export default function HomePage() {
     } finally {
       setIsLoading(false);
     }
+  }
+
+  // 3) 응원 & 감사 인사 등록 (로그인 필수)
+  function handleAddCheer() {
+    if (!user) {
+      alert('응원 및 감사 인사는 로그인 후 작성할 수 있습니다.');
+      setView('login');
+      return;
+    }
+    if (!cheerInput.trim()) {
+      alert('응원 메시지를 입력해 주세요.');
+      return;
+    }
+    const author = formatDisplayName(profile || { name: user.email });
+    setCheers((prev) => [{ author, time: '방금 전', text: cheerInput.trim() }, ...prev]);
+    setCheerInput('');
   }
 
   async function handleCreateCarpool() {
@@ -469,13 +515,6 @@ export default function HomePage() {
     }
   }
 
-  function handleAddCheer() {
-    if (!cheerInput.trim()) return;
-    const author = user ? formatDisplayName(profile || { name: user.email }) : '성결인';
-    setCheers([{ author, time: '방금 전', text: cheerInput.trim() }, ...cheers]);
-    setCheerInput('');
-  }
-
   const filteredRequests = requests.filter((r) => {
     if (reqFilter === 'ALL' || reqFilter === '교통') return true;
     return false;
@@ -495,7 +534,7 @@ export default function HomePage() {
   return (
     <div className="min-h-screen bg-[#eef2f8] text-slate-900 flex justify-center">
       <div className="w-full max-w-[460px] bg-[#f4f7fc] min-h-screen shadow-xl relative pb-24">
-        {/* 상단 블루 헤더 (재학생 운영 뱃지 제거됨) */}
+        {/* 상단 블루 헤더 */}
         <header className="sticky top-0 z-30 bg-[#1B4EA3] text-white px-4 py-3 flex items-center justify-between shadow-sm">
           <button onClick={() => setView('home')} className="flex items-center gap-2 text-left">
             <img
@@ -583,11 +622,11 @@ export default function HomePage() {
                 <div className="bg-slate-50 rounded-xl p-3 space-y-1.5 text-[11.5px] text-slate-700">
                   <p>
                     <strong className="text-[#1B56B8] inline-block w-14">교통비 요청</strong>
-                    증빙 영수증과 본인 명의 계좌 필수
+                    이동 경로·예상 금액·본인 명의 계좌 등록
                   </p>
                   <p>
-                    <strong className="text-[#1B56B8] inline-block w-14">현장 인증</strong>
-                    교통비 지원 시 도착 인증·감사글 작성
+                    <strong className="text-[#1B56B8] inline-block w-14">도착 인증</strong>
+                    도착 후 증빙 사진 3장·감사글 작성
                   </p>
                   <p>
                     <strong className="text-[#1B56B8] inline-block w-14">입금 확인</strong>
@@ -618,7 +657,7 @@ export default function HomePage() {
                 </div>
               </section>
 
-              {/* 응원 & 감사 인사 카드 */}
+              {/* 응원 & 감사 인사 카드 (로그인 필수, 0개 시작) */}
               <section className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
                 <div className="flex items-center justify-between">
                   <h2 className="text-[14px] font-extrabold text-slate-900">
@@ -632,8 +671,18 @@ export default function HomePage() {
                   <input
                     value={cheerInput}
                     onChange={(e) => setCheerInput(e.target.value)}
+                    onFocus={() => {
+                      if (!user) {
+                        alert('응원 및 감사 인사는 로그인 후 작성할 수 있습니다.');
+                        setView('login');
+                      }
+                    }}
                     onKeyDown={(e) => { if (e.key === 'Enter') handleAddCheer(); }}
-                    placeholder="선후배님께 따뜻한 한마디를 남겨주세요"
+                    placeholder={
+                      user
+                        ? '선후배님께 따뜻한 한마디를 남겨주세요'
+                        : '로그인 후 응원 메시지를 남길 수 있습니다'
+                    }
                     className="flex-1 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 bg-white placeholder:text-slate-400"
                   />
                   <button
@@ -643,16 +692,22 @@ export default function HomePage() {
                     등록
                   </button>
                 </div>
-                <div className="space-y-2.5 pt-1">
-                  {cheers.map((c, idx) => (
-                    <div key={idx} className="text-xs leading-relaxed border-b border-slate-100 last:border-b-0 pb-2 last:pb-0">
-                      <p className="font-bold text-[#1B56B8]">
-                        {c.author} <span className="text-slate-400 font-normal">· {c.time}</span>
-                      </p>
-                      <p className="text-slate-700 mt-0.5">{c.text}</p>
-                    </div>
-                  ))}
-                </div>
+                {cheers.length === 0 ? (
+                  <p className="text-center text-[11.5px] text-slate-400 py-3">
+                    아직 등록된 응원 및 감사 인사가 없습니다.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5 pt-1">
+                    {cheers.map((c, idx) => (
+                      <div key={idx} className="text-xs leading-relaxed border-b border-slate-100 last:border-b-0 pb-2 last:pb-0">
+                        <p className="font-bold text-[#1B56B8]">
+                          {c.author} <span className="text-slate-400 font-normal">· {c.time}</span>
+                        </p>
+                        <p className="text-slate-700 mt-0.5">{c.text}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </section>
 
               {/* 후원 전 인증 자료 반드시 확인 주의 박스 */}
@@ -672,7 +727,7 @@ export default function HomePage() {
                   </button>
                 </div>
                 <ul className="text-[11.5px] text-red-900/90 space-y-1 list-disc list-inside">
-                  <li><strong>현장 인증:</strong> 총회 장소가 보이는 사진과 도착 사진을 확인하세요.</li>
+                  <li><strong>현장 인증:</strong> 도착 후 총회 장소가 보이는 사진과 도착 사진을 확인하세요.</li>
                   <li><strong>영수증 확인:</strong> 영수증 금액이 요청 금액보다 적거나 같은지 확인하세요.</li>
                   <li><strong>후원 연결:</strong> &apos;매칭하기&apos; 후 5분 내 송금, 초과 시 자동 해제됩니다.</li>
                 </ul>
@@ -759,8 +814,25 @@ export default function HomePage() {
                         <p className="text-xs font-bold text-slate-700">{r.route}</p>
                         {r.message && <p className="text-xs text-slate-600 leading-relaxed">{r.message}</p>}
                         <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-                          <span className="text-[11px] text-slate-400">계좌는 매칭 시 5분간 공개</span>
-                          {isStudent ? (
+                          <span className="text-[11px] text-slate-400">
+                            {r.status === 'DONE' ? '도착 인증 완료' : '계좌는 매칭 시 5분간 공개'}
+                          </span>
+                          {r.status === 'DONE' ? (
+                            <span className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-bold">
+                              인증 완료
+                            </span>
+                          ) : user && r.user_id === user.id ? (
+                            <button
+                              onClick={() => {
+                                setProofTargetId(r.id);
+                                setPhotoStatus('');
+                                setView('proof');
+                              }}
+                              className="px-3.5 py-2 rounded-xl bg-[#D92027] text-white text-xs font-bold"
+                            >
+                              도착 인증·후기 작성
+                            </button>
+                          ) : isStudent ? (
                             <span className="px-3.5 py-2 rounded-xl bg-slate-100 text-slate-400 text-xs font-bold">
                               선배 전용 매칭
                             </span>
@@ -810,7 +882,7 @@ export default function HomePage() {
           </>
         )}
 
-        {/* ===== 2. 교통비 지원 요청 작성 전용 페이지 (증빙 사진 3장 자동 반려 포함) ===== */}
+        {/* ===== 2. 교통비 지원 요청 작성 전용 페이지 (간편 등록) ===== */}
         {view === 'write' && (
           <main className="p-5 space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
@@ -825,8 +897,11 @@ export default function HomePage() {
                 onClick={() => setView('photo_guide')}
                 className="font-bold text-[#1B56B8] underline underline-offset-2"
               >
-                영수증·사진 안내
+                증빙 안내 보기
               </button>
+            </div>
+            <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-3 text-[11.5px] text-[#103575]">
+              ※ 증빙 사진 3장(현장·영수증·도착)은 <strong>도착 후 [도착 인증·후기 작성]</strong> 단계에서 첨부합니다.
             </div>
             <div className="grid grid-cols-4 gap-2">
               {['버스', '지하철', '비행기', '택시'].map((t) => (
@@ -874,12 +949,46 @@ export default function HomePage() {
             <textarea
               value={writeMsg}
               onChange={(e) => setWriteMsg(e.target.value)}
-              rows={3}
+              rows={4}
               placeholder="요청 메시지를 작성해 주세요."
               className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm text-slate-900 bg-white placeholder:text-slate-400"
             />
+            <button
+              disabled={isLoading}
+              onClick={handleCreateRequest}
+              className="w-full py-3.5 rounded-xl bg-[#D92027] hover:bg-[#b91c1c] text-white text-sm font-extrabold"
+            >
+              {isLoading ? '등록 중...' : '지원 요청 등록하기'}
+            </button>
+          </main>
+        )}
 
-            {/* 증빙 사진 3종 업로드 */}
+        {/* ===== 2-1. 도착 후 후기·감사 인사 및 증빙 사진 3장 제출 페이지 ===== */}
+        {view === 'proof' && (
+          <main className="p-5 space-y-4">
+            <div className="flex items-center justify-between border-b pb-3">
+              <h2 className="text-lg font-extrabold text-[#103575]">도착 인증 · 감사 인사 작성</h2>
+              <button onClick={() => setView('home')} className="text-xs font-bold text-slate-500">← 돌아가기</button>
+            </div>
+
+            <div className="flex items-center justify-between text-xs text-slate-600">
+              <span>도착 후 증빙 사진 3장과 감사 인사를 남겨주세요.</span>
+              <button
+                onClick={() => setView('photo_guide')}
+                className="font-bold text-[#1B56B8] underline underline-offset-2 shrink-0"
+              >
+                안내 보기
+              </button>
+            </div>
+
+            <textarea
+              value={proofMessage}
+              onChange={(e) => setProofMessage(e.target.value)}
+              rows={4}
+              placeholder="무사히 도착한 소감과 지원해 주신 선배님께 전할 감사 인사를 작성해 주세요."
+              className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm text-slate-900 bg-white placeholder:text-slate-400"
+            />
+
             <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-2.5 text-xs">
               <p className="font-extrabold text-[#103575]">증빙 사진 첨부 (필수 3장)</p>
               <label className="block space-y-1">
@@ -918,10 +1027,10 @@ export default function HomePage() {
 
             <button
               disabled={isLoading}
-              onClick={handleCreateRequest}
+              onClick={handleSubmitProof}
               className="w-full py-3.5 rounded-xl bg-[#D92027] hover:bg-[#b91c1c] text-white text-sm font-extrabold"
             >
-              {isLoading ? '증빙 사진 판독 및 등록 중...' : '지원 요청 등록하기'}
+              {isLoading ? '증빙 사진 판독 및 등록 중...' : '증빙 제출 및 감사 인사 등록'}
             </button>
           </main>
         )}
@@ -1318,8 +1427,9 @@ export default function HomePage() {
               <p>• <strong>졸업생:</strong> 일반 Google 계정 로그인 → 닉네임·학과·이름 입력 및 졸업증명서 사진 업로드</p>
             </div>
             <div className="bg-white p-4 rounded-2xl border border-slate-200 text-xs text-slate-700 leading-relaxed space-y-1.5">
-              <p className="font-extrabold text-slate-900 text-sm">Step 2. 교통비 지원 요청 & 1:1 매칭</p>
-              <p>• 홈 화면 하단 <strong>[+ 요청글 쓰기]</strong>에서 이동 경로, 금액, 계좌, 증빙 사진 3장을 등록하세요.</p>
+              <p className="font-extrabold text-slate-900 text-sm">Step 2. 교통비 지원 요청 & 도착 인증</p>
+              <p>• 홈 화면 <strong>[+ 요청글 쓰기]</strong>에서 이동 경로, 금액, 계좌를 간편 등록하세요.</p>
+              <p>• 도착 후 본인 글의 <strong>[도착 인증·후기 작성]</strong>에서 증빙 사진 3장과 감사 인사를 제출합니다.</p>
             </div>
             <button
               onClick={() => setView('photo_guide')}
@@ -1486,19 +1596,149 @@ export default function HomePage() {
           </main>
         )}
 
-        {/* ===== 10. 이용약관 전용 페이지 ===== */}
+        {/* ===== 10. 이용약관 전용 페이지 (제1조 ~ 제15조 전문) ===== */}
         {view === 'terms' && (
-          <main className="p-5 space-y-3">
+          <main className="p-4 space-y-4 pb-10">
             <div className="flex items-center justify-between border-b pb-3">
-              <h2 className="text-lg font-extrabold text-[#103575]">이용약관 (제1조 ~ 제21조)</h2>
-              <button onClick={() => setView('home')} className="text-xs font-bold text-slate-500">← 홈으로</button>
+              <div>
+                <h2 className="text-lg font-extrabold text-[#103575]">이용약관 (제1조 ~ 제15조)</h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">시행일: 2027년 1월 1일</p>
+              </div>
+              <button onClick={() => setView('home')} className="text-xs font-bold text-slate-500">
+                ← 홈으로
+              </button>
             </div>
-            <div className="text-[12px] text-slate-700 leading-relaxed space-y-2.5 bg-white p-4 rounded-2xl border border-slate-200">
-              <p><strong>제1조(목적)</strong> 본 약관은 성결대학교 학생총회 참석을 위한 재학생 교통비 지원 및 선후배 간 1:1 매칭 플랫폼 ‘靈岩聖潔’의 이용 조건과 절차를 규정함을 목적으로 합니다.</p>
-              <p><strong>제3조(운영자의 지위)</strong> 운영자는 비영리·자율 운영 주체로서 후원금을 보관·예치·중개하지 않으며, 이용자 간 직접 송금 정보만 안전하게 연결합니다.</p>
-              <p><strong>제12조(무료 동승의 원칙)</strong> 동승 지원(카풀)은 순수한 호의에 기반한 무료 동승만을 원칙으로 하며, 어떠한 경우에도 금전적 대가를 요구할 수 없습니다.</p>
-              <p><strong>제13조(개인정보의 보호)</strong> 운영자는 실명 대신 닉네임·학과·학번으로 표기하며, 계좌번호 등 민감 정보는 매칭 시 5분간만 공개합니다.</p>
-              <p className="text-slate-400">※ 세부 개인정보 처리는 개인정보 처리방침을 따릅니다.</p>
+
+            <div className="bg-white p-4 rounded-2xl border border-slate-200 text-[12px] text-slate-700 leading-relaxed space-y-3.5 shadow-sm">
+              <section className="space-y-1">
+                <h3 className="text-[13px] font-extrabold text-[#103575]">제1조(목적)</h3>
+                <p>
+                  본 약관은 성결대학교 학생총회 참석을 위한 재학생 교통비 지원 및 선후배 간 1:1 매칭 플랫폼
+                  ‘靈岩聖潔’(이하 ‘서비스’)의 이용 조건, 절차 및 이용자와 운영자의 권리·의무를 규정함을 목적으로 합니다.
+                </p>
+              </section>
+
+              <section className="space-y-1">
+                <h3 className="text-[13px] font-extrabold text-[#103575]">제2조(용어의 정의)</h3>
+                <ol className="list-decimal list-inside space-y-0.5 text-[11.5px]">
+                  <li>‘운영자’란 본 서비스를 자발적으로 개설·관리하는 성결대학교 재학생 운영진을 말합니다.</li>
+                  <li>‘재학생’이란 @sungkyul.ac.kr 계정 로그인 및 모바일 ID 인증을 마친 이용자를 말합니다.</li>
+                  <li>‘졸업생’이란 일반 Google 계정 로그인 및 졸업증명서 인증을 마친 동문 이용자를 말합니다.</li>
+                </ol>
+              </section>
+
+              <section className="space-y-1">
+                <h3 className="text-[13px] font-extrabold text-[#103575]">제3조(운영자의 지위 및 비공식성)</h3>
+                <p>
+                  본 서비스는 성결대학교의 공식 사이트가 아닌 비영리·자율 운영 플랫폼입니다. 운영자는 후원금을
+                  직접 보관·예치·중개하지 않으며, 이용자 간 직접 송금에 필요한 정보만 1:1로 연결합니다.
+                </p>
+              </section>
+
+              <section className="space-y-1">
+                <h3 className="text-[13px] font-extrabold text-[#103575]">제4조(회원 가입 및 본인 인증)</h3>
+                <p>
+                  이용자는 활동 닉네임·학과명·성명·학번을 입력하고 증빙 이미지(모바일 ID 또는 졸업증명서)를 제출하여
+                  자동 텍스트 판독(OCR)을 통과해야 합니다. 타인의 신분증·증명서를 도용할 수 없으며, 판독에 성공한
+                  인증 이미지는 서버에 저장하지 않고 즉시 파기합니다.
+                </p>
+              </section>
+
+              <section className="space-y-1">
+                <h3 className="text-[13px] font-extrabold text-[#103575]">제5조(표시 이름)</h3>
+                <p>
+                  서비스 내에서는 실명을 다른 이용자에게 공개하지 않으며, 이용자가 설정한 닉네임과 학과·학번
+                  (예: 닉네임 (컴퓨터공학과 25학번)) 형태로만 표시합니다.
+                </p>
+              </section>
+
+              <section className="space-y-1">
+                <h3 className="text-[13px] font-extrabold text-[#103575]">제6조(교통비 지원 요청 및 증빙 기준)</h3>
+                <p>
+                  재학생은 이동 경로, 실제 예상 금액, 본인 명의 계좌를 등록하여 지원 요청을 할 수 있으며, 도착 후
+                  3종의 증빙 사진(총회 현장 인증샷, 결제 완료 영수증, 도착 지점 인증)과 감사 인사를 제출해야 합니다.
+                  예상 요금 화면, 낮은 해상도의 사진, 중복 영수증 등 안내 기준에 미달하는 자료는 자동 또는 운영진 확인을 통해 반려됩니다.
+                </p>
+              </section>
+
+              <section className="space-y-1">
+                <h3 className="text-[13px] font-extrabold text-[#103575]">제7조(1:1 매칭 및 직접 송금)</h3>
+                <p>
+                  후원 매칭은 졸업생(선배) 계정에 한해 가능합니다. 매칭이 성립되면 요청자의 계좌 정보가 5분간
+                  공개되며, 5분 이내에 송금이 확인되지 않을 경우 매칭이 자동 해제될 수 있습니다.
+                </p>
+              </section>
+
+              <section className="space-y-1">
+                <h3 className="text-[13px] font-extrabold text-[#103575]">제8조(무료 동승의 원칙)</h3>
+                <p>
+                  카풀(동승 지원)은 순수한 호의에 기반한 무료 동승만을 원칙으로 하며, 어떠한 경우에도 금전적
+                  대가나 유류비 분담 등을 요구할 수 없습니다. 동일 권한(재학생↔재학생, 졸업생↔졸업생) 간 매칭은 제한됩니다.
+                </p>
+              </section>
+
+              <section className="space-y-1">
+                <h3 className="text-[13px] font-extrabold text-[#103575]">제9조(선결제 공유)</h3>
+                <p>
+                  선결제 기능은 인근 매장에 직접 결제한 동문의 공유 안내용이며, 운영자는 매장과의 결제·환불·품질
+                  분쟁에 관여하지 않습니다.
+                </p>
+              </section>
+
+              <section className="space-y-1">
+                <h3 className="text-[13px] font-extrabold text-[#103575]">제10조(금지 행위)</h3>
+                <ol className="list-decimal list-inside space-y-0.5 text-[11.5px]">
+                  <li>타인의 모바일 ID, 졸업증명서, 영수증, 계좌번호 도용 및 위·변조 행위</li>
+                  <li>동일 영수증 중복 신청 및 허위 지원 요청</li>
+                  <li>매칭 시 공개된 상대방 계좌번호·사진의 무단 캡처, 저장, 외부 유포</li>
+                  <li>카풀 유상 운송 요구, 욕설·비방·광고 등 커뮤니티 질서를 해치는 행위</li>
+                </ol>
+              </section>
+
+              <section className="space-y-1">
+                <h3 className="text-[13px] font-extrabold text-[#103575]">제11조(이용 제한)</h3>
+                <p>
+                  제10조의 금지 행위가 확인될 경우 운영자는 사전 통지 없이 해당 게시물 삭제, 매칭 취소 및 계정
+                  영구 이용 제한 조치를 할 수 있습니다.
+                </p>
+              </section>
+
+              <section className="space-y-1">
+                <h3 className="text-[13px] font-extrabold text-[#103575]">제12조(개인정보의 보호)</h3>
+                <p>
+                  운영자는 이용자의 개인정보를 최소한으로 수집·이용하며, 세부 사항은 별도의 ‘개인정보 처리방침’에 따릅니다.
+                </p>
+                <button
+                  onClick={() => setView('privacy')}
+                  className="text-[11.5px] font-bold text-[#1B56B8] underline underline-offset-2"
+                >
+                  개인정보 처리방침 보기 →
+                </button>
+              </section>
+
+              <section className="space-y-1">
+                <h3 className="text-[13px] font-extrabold text-[#103575]">제13조(면책 조항)</h3>
+                <p>
+                  운영자는 이용자 간 직접 송금 과정에서의 착오송금·미입금, 카풀 이용 중 발생한 교통사고 및 개인 간
+                  분쟁에 대하여 법적 책임을 지지 않습니다.
+                </p>
+              </section>
+
+              <section className="space-y-1">
+                <h3 className="text-[13px] font-extrabold text-[#103575]">제14조(서비스의 중단 및 종료)</h3>
+                <p>
+                  본 서비스는 학생총회 기간 중 운영되며, 행사 종료 후 운영자의 공지에 따라 종료되고 개인정보는
+                  개인정보 처리방침의 파기 일정에 따라 지체 없이 파기됩니다.
+                </p>
+              </section>
+
+              <section className="space-y-1">
+                <h3 className="text-[13px] font-extrabold text-[#103575]">제15조(약관의 개정)</h3>
+                <p>
+                  운영자는 필요한 경우 관련 법령을 위반하지 않는 범위에서 본 약관을 개정할 수 있으며, 개정 시 서비스
+                  내 화면을 통해 공지합니다.
+                </p>
+              </section>
             </div>
           </main>
         )}
