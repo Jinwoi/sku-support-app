@@ -44,21 +44,28 @@ function maskName(name?: string) {
 }
 
 /**
- * 표시 이름 생성: 학과 + 학번 3,4번째 숫자 (예: 컴퓨터공학과 25학번)
- * 학번이 없을 경우 이름 마스킹 (예: 이ㅇ우)
+ * 표시 이름 생성: 닉네임 우선 표시 + (학과 XX학번)
  */
 function formatDisplayName(prof?: {
+  nickname?: string;
   department?: string;
   student_id?: string;
   name?: string;
   role?: string;
 }) {
+  const nick = (prof?.nickname || '').trim();
   const dept = (prof?.department || '').trim();
   const sid = (prof?.student_id || '').trim();
 
+  if (nick) {
+    if (dept && sid.length >= 4) {
+      return `${nick} (${dept} ${sid.slice(2, 4)}학번${prof?.role === 'ALUMNI' ? ' 선배' : ''})`;
+    }
+    return `${nick}${prof?.role === 'ALUMNI' ? ' (선배)' : ''}`;
+  }
+
   if (dept && sid.length >= 4) {
-    const yy = sid.slice(2, 4); // 20250499 -> 25
-    return `${dept} ${yy}학번${prof?.role === 'ALUMNI' ? ' 선배' : ''}`;
+    return `${dept} ${sid.slice(2, 4)}학번${prof?.role === 'ALUMNI' ? ' 선배' : ''}`;
   }
   if (dept) {
     return `${dept}${prof?.role === 'ALUMNI' ? ' 선배' : ''}`;
@@ -89,10 +96,11 @@ export default function HomePage() {
     },
   ]);
 
-  // 로그인 / 관리자 코드 입력
+  // 관리자 코드 입력
   const [adminInput, setAdminInput] = useState('');
 
   // OCR 인증 상태
+  const [stuNickname, setStuNickname] = useState('');
   const [stuName, setStuName] = useState('');
   const [stuDept, setStuDept] = useState('');
   const [stuNumber, setStuNumber] = useState('');
@@ -108,7 +116,7 @@ export default function HomePage() {
   const [accountNumber, setAccountNumber] = useState('');
   const [writeMsg, setWriteMsg] = useState('');
 
-  // 증빙 사진 업로드 & OCR 반려 검증 상태
+  // 증빙 사진 3종 업로드 & 자동 반려 검증 상태
   const [venueFile, setVenueFile] = useState<File | null>(null);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [arrivalFile, setArrivalFile] = useState<File | null>(null);
@@ -179,6 +187,7 @@ export default function HomePage() {
   function enterAdminMode() {
     setUser({ id: 'admin', email: '관리자 모드 (ADMIN)', isAdmin: true });
     setProfile({
+      nickname: '총회운영진',
       name: '관리자',
       department: '학생총회 운영진',
       student_id: '',
@@ -188,18 +197,6 @@ export default function HomePage() {
     setAdminInput('');
     setView('home');
     alert('관리자 모드로 전환되었습니다.');
-  }
-
-  async function handleGoogleLogin() {
-    if (adminInput.trim() === ADMIN_CODE) {
-      enterAdminMode();
-      return;
-    }
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: window.location.origin },
-    });
-    if (error) alert('구글 로그인 오류: ' + error.message);
   }
 
   async function handleLogout() {
@@ -213,52 +210,71 @@ export default function HomePage() {
     alert('로그아웃 되었습니다.');
   }
 
+  // OCR 본인 확인 (이름 + 학번 AND 조건 엄격 검증)
   async function handleVerifyDocument(type: 'student' | 'alumni') {
+    if (!stuNickname.trim()) {
+      alert('사이트에서 활동할 닉네임을 입력해 주세요.');
+      return;
+    }
     if (!stuDept.trim()) {
       alert('학과명(예: 컴퓨터공학과)을 입력해 주세요.');
+      return;
+    }
+    if (!stuName.trim()) {
+      alert('본인 확인을 위해 실명(성명)을 정확히 입력해 주세요.');
       return;
     }
     if (!stuFile) {
       alert(type === 'student' ? '모바일 ID 사진을 첨부해 주세요.' : '졸업증명서 사진을 첨부해 주세요.');
       return;
     }
-    if (type === 'student' && (!stuName.trim() || stuNumber.trim().length < 8)) {
-      alert('성명과 학번 8자리(예: 20250499)를 정확히 입력해 주세요.');
+    if (type === 'student' && stuNumber.trim().length < 8) {
+      alert('학번 8자리(예: 20250499)를 정확히 입력해 주세요.');
       return;
     }
 
     setIsLoading(true);
-    setOcrStatus(type === 'student' ? '모바일 ID 판독 중...' : '졸업증명서 판독 중...');
+    setOcrStatus(type === 'student' ? '모바일 ID 텍스트 추출 및 대조 중...' : '졸업증명서 텍스트 추출 및 대조 중...');
     try {
       const result = await Tesseract.recognize(stuFile, 'kor+eng');
       const text = (result.data.text || '').replace(/\s+/g, '');
+      const cleanName = stuName.trim().replace(/\s+/g, '');
+      const cleanNumber = stuNumber.trim().replace(/\s+/g, '');
+
       const hasSchool =
         text.includes('성결') ||
         text.toUpperCase().includes('SUNGKYUL') ||
         text.toUpperCase().includes('SKU');
 
       if (type === 'student') {
-        const hasMatch = text.includes(stuNumber.trim()) || text.includes(stuName.trim());
-        if (!hasSchool || !hasMatch) {
-          setOcrStatus('✗ 성결대학교 모바일 ID 문구가 확인되지 않았습니다.');
+        const hasName = text.includes(cleanName);
+        const hasNumber = text.includes(cleanNumber);
+        if (!hasSchool || !hasName || !hasNumber) {
+          setOcrStatus(
+            `✗ 반려: 사진 속 텍스트와 입력 정보(학교명:${hasSchool ? 'O' : 'X'}, 이름:${hasName ? 'O' : 'X'}, 학번:${hasNumber ? 'O' : 'X'})가 일치하지 않습니다.`
+          );
           setIsLoading(false);
           return;
         }
       } else {
         const hasGrad = text.includes('졸업') || text.includes('학사') || text.includes('증명');
-        if (!hasSchool || !hasGrad) {
-          setOcrStatus('✗ 성결대학교 졸업증명서 문구가 확인되지 않았습니다.');
+        const hasName = text.includes(cleanName);
+        const hasNumber = cleanNumber ? text.includes(cleanNumber) : true;
+        if (!hasSchool || !hasGrad || !hasName || !hasNumber) {
+          setOcrStatus(
+            `✗ 반려: 증명서 속 텍스트와 입력 정보(학교명:${hasSchool ? 'O' : 'X'}, 졸업문구:${hasGrad ? 'O' : 'X'}, 이름:${hasName ? 'O' : 'X'}${cleanNumber ? `, 학번:${hasNumber ? 'O' : 'X'}` : ''})가 일치하지 않습니다.`
+          );
           setIsLoading(false);
           return;
         }
       }
 
       if (user && !user.isAdmin) {
-        const finalName = stuName.trim() || user.user_metadata?.full_name || '회원';
         const payload = {
           id: user.id,
           email: user.email,
-          name: finalName,
+          name: stuName.trim(),
+          nickname: stuNickname.trim(),
           department: stuDept.trim(),
           student_id: stuNumber.trim(),
           role: type === 'student' ? 'STUDENT' : 'ALUMNI',
@@ -269,7 +285,7 @@ export default function HomePage() {
         setProfile(payload);
       }
 
-      setOcrStatus('✓ 인증이 완료되었습니다!');
+      setOcrStatus('✓ 본인 확인 및 인증이 완료되었습니다!');
       setStuFile(null);
       setView('guide');
     } catch (err: any) {
@@ -279,6 +295,7 @@ export default function HomePage() {
     }
   }
 
+  // 교통비 지원 요청 등록 + 증빙 사진 3종 자동 반려 로직
   async function handleCreateRequest() {
     if (!user) {
       alert('로그인 후 이용해 주세요.');
@@ -307,7 +324,6 @@ export default function HomePage() {
       const receiptOcr = await Tesseract.recognize(receiptFile, 'kor+eng');
       const rText = (receiptOcr.data.text || '').replace(/\s+/g, '');
 
-      // 예상 요금/호출 화면 반려
       if (rText.includes('예상요금') || rText.includes('호출하기') || rText.includes('예상약')) {
         setPhotoStatus('✗ 반려: 예상 요금·호출 화면은 영수증으로 인정되지 않습니다.');
         alert('반려되었습니다: 예상 요금 화면 대신 실제 [결제 완료] 영수증을 올려 주세요.');
@@ -315,7 +331,6 @@ export default function HomePage() {
         return;
       }
 
-      // 금액·결제·승인번호 등 필수 키워드 확인
       const hasAmount = rText.includes('원') || rText.includes('합계') || rText.includes('금액');
       const hasApprovalOrTime =
         rText.includes('승인') || rText.includes('결제') || rText.includes('시각') || rText.includes('거래');
@@ -327,7 +342,7 @@ export default function HomePage() {
         return;
       }
 
-      // 2. 현장 사진 OCR 검증 (성결·총회·학생 키워드 확인)
+      // 2. 현장 사진 OCR 검증
       const venueOcr = await Tesseract.recognize(venueFile, 'kor+eng');
       const vText = (venueOcr.data.text || '').replace(/\s+/g, '');
       const hasVenueKeyword =
@@ -480,7 +495,7 @@ export default function HomePage() {
   return (
     <div className="min-h-screen bg-[#eef2f8] text-slate-900 flex justify-center">
       <div className="w-full max-w-[460px] bg-[#f4f7fc] min-h-screen shadow-xl relative pb-24">
-        {/* 상단 블루 헤더 */}
+        {/* 상단 블루 헤더 (재학생 운영 뱃지 제거됨) */}
         <header className="sticky top-0 z-30 bg-[#1B4EA3] text-white px-4 py-3 flex items-center justify-between shadow-sm">
           <button onClick={() => setView('home')} className="flex items-center gap-2 text-left">
             <img
@@ -492,9 +507,6 @@ export default function HomePage() {
               <span className="font-extrabold text-[15px] tracking-tight">성결대학교</span>
               <span className="text-white/60 text-xs">|</span>
               <span className="text-[12px] font-medium text-white/95">학생총회 지원</span>
-              <span className="bg-[#FFD117] text-[#103575] text-[10px] font-extrabold px-1.5 py-0.5 rounded">
-                재학생 운영
-              </span>
             </div>
           </button>
 
@@ -516,9 +528,9 @@ export default function HomePage() {
                 className="pointer-events-none select-none absolute -right-10 -top-6 w-64 h-64 opacity-10 object-contain"
               />
               <div className="relative z-10">
-             <h1 className="text-[42px] font-gungsuh yeongam-shimmer leading-tight">
-              靈岩聖潔
-            </h1>
+                <h1 className="text-[42px] font-gungsuh yeongam-shimmer leading-tight">
+                  靈岩聖潔
+                </h1>
                 <p className="mt-1 text-[15px] font-semibold text-white/95">
                   성결대학교 학생총회 교통비 지원 플랫폼
                 </p>
@@ -584,12 +596,12 @@ export default function HomePage() {
                 </div>
               </section>
 
-              {/* 함께하는 성결인 통계 카드 */}
+              {/* 함께하는 聖潔人 통계 카드 */}
               <section className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex items-center justify-between">
                 <div>
                   <p className="text-xs font-bold text-slate-500">
-                  함께하는 <span className="font-gungsuh text-[#103575] text-[14px] tracking-[0.08em]">聖潔人</span>
-                </p>
+                    함께하는 <span className="font-gungsuh text-[#103575] text-[14px] tracking-[0.08em]">聖潔人</span>
+                  </p>
                   <p className="text-[28px] font-black text-[#103575] leading-tight mt-0.5">
                     {requests.length + carpools.length}
                     <span className="text-sm font-bold text-slate-700 ml-0.5">명</span>
@@ -770,8 +782,8 @@ export default function HomePage() {
                 )}
               </section>
 
-              {/* 하단 이용약관 & 개인정보 처리방침 링크 */}
-              <div className="pt-4 pb-2 text-center space-y-1.5">
+              {/* 하단 이용약관 & 개인정보 처리방침 & 재학생 자발 운영 안내 */}
+              <div className="pt-5 pb-3 text-center space-y-2 border-t border-slate-200/80">
                 <div className="flex items-center justify-center gap-3 text-[11px] text-slate-500">
                   <button
                     onClick={() => setView('terms')}
@@ -787,15 +799,18 @@ export default function HomePage() {
                     개인정보 처리방침
                   </button>
                 </div>
+                <p className="text-[11px] font-bold text-slate-600">
+                  본 플랫폼은 성결대학교 재학생이 자발적으로 운영합니다.
+                </p>
                 <p className="text-[10px] text-slate-400">
-                  성결대학교 공식 사이트가 아닙니다 · 재학생이 자발적으로 운영합니다.
+                  성결대학교 공식 사이트가 아닙니다.
                 </p>
               </div>
             </main>
           </>
         )}
 
-        {/* ===== 2. 교통비 지원 요청 작성 전용 페이지 ===== */}
+        {/* ===== 2. 교통비 지원 요청 작성 전용 페이지 (증빙 사진 3장 자동 반려 포함) ===== */}
         {view === 'write' && (
           <main className="p-5 space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
@@ -859,11 +874,12 @@ export default function HomePage() {
             <textarea
               value={writeMsg}
               onChange={(e) => setWriteMsg(e.target.value)}
-              rows={4}
+              rows={3}
               placeholder="요청 메시지를 작성해 주세요."
               className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm text-slate-900 bg-white placeholder:text-slate-400"
             />
-            {/* 증빙 사진 3종 업로드 (안내사항 미충족 시 자동 반려) */}
+
+            {/* 증빙 사진 3종 업로드 */}
             <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-2.5 text-xs">
               <p className="font-extrabold text-[#103575]">증빙 사진 첨부 (필수 3장)</p>
               <label className="block space-y-1">
@@ -899,12 +915,13 @@ export default function HomePage() {
                 </p>
               )}
             </div>
+
             <button
               disabled={isLoading}
               onClick={handleCreateRequest}
               className="w-full py-3.5 rounded-xl bg-[#D92027] hover:bg-[#b91c1c] text-white text-sm font-extrabold"
             >
-              {isLoading ? '등록 중...' : '지원 요청 등록하기'}
+              {isLoading ? '증빙 사진 판독 및 등록 중...' : '지원 요청 등록하기'}
             </button>
           </main>
         )}
@@ -1074,31 +1091,76 @@ export default function HomePage() {
           </main>
         )}
 
-        {/* ===== 5. 로그인 전용 페이지 ===== */}
+        {/* ===== 5. 로그인 전용 페이지 (재학생 / 졸업생 분리) ===== */}
         {view === 'login' && (
           <main className="p-5 space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
               <h2 className="text-lg font-extrabold text-[#103575]">로그인</h2>
-              <button onClick={() => setView('home')} className="text-xs font-bold text-slate-500">← 홈으로</button>
+              <button onClick={() => setView('home')} className="text-xs font-bold text-slate-500">
+                ← 홈으로
+              </button>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Google 계정으로 로그인한 뒤, 계정 유형에 따라 <strong>재학생(모바일 ID)</strong> 또는{' '}
-              <strong>졸업생(졸업증명서)</strong> 인증을 진행합니다.
+              본인 유형에 맞는 로그인 버튼을 선택해 주세요.
             </p>
-            <button
-              onClick={handleGoogleLogin}
-              className="w-full py-4 rounded-2xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-900 text-sm font-extrabold shadow-sm transition"
-            >
-              Google 계정으로 계속하기
-            </button>
-            <p className="text-[11px] text-slate-500 text-center">
-              재학생은 <strong>@sungkyul.ac.kr</strong> 계정으로 로그인해 주세요.
-            </p>
+
+            {/* 재학생 로그인 */}
+            <div className="bg-blue-50/70 border border-blue-200 rounded-2xl p-4 space-y-2.5">
+              <div>
+                <p className="text-sm font-extrabold text-[#103575]">재학생 로그인</p>
+                <p className="text-[11px] text-slate-600 mt-0.5">
+                  반드시 학교 Google 계정(<strong>@sungkyul.ac.kr</strong>)으로 로그인해 주세요.
+                </p>
+              </div>
+              <button
+                onClick={async () => {
+                  const { error } = await supabase.auth.signInWithOAuth({
+                    provider: 'google',
+                    options: {
+                      redirectTo: window.location.origin,
+                      queryParams: { hd: 'sungkyul.ac.kr', prompt: 'select_account' },
+                    },
+                  });
+                  if (error) alert('구글 로그인 오류: ' + error.message);
+                }}
+                className="w-full py-3.5 rounded-xl bg-[#1B56B8] hover:bg-[#103575] text-white text-sm font-extrabold shadow-sm transition"
+              >
+                재학생 Google 로그인 (@sungkyul.ac.kr)
+              </button>
+            </div>
+
+            {/* 졸업생 로그인 */}
+            <div className="bg-red-50/70 border border-red-200 rounded-2xl p-4 space-y-2.5">
+              <div>
+                <p className="text-sm font-extrabold text-[#991B1B]">졸업생(선배) 로그인</p>
+                <p className="text-[11px] text-slate-600 mt-0.5">
+                  일반 개인 Google 계정으로 로그인 후 졸업증명서로 동문 인증을 진행합니다.
+                </p>
+              </div>
+              <button
+                onClick={async () => {
+                  const { error } = await supabase.auth.signInWithOAuth({
+                    provider: 'google',
+                    options: {
+                      redirectTo: window.location.origin,
+                      queryParams: { prompt: 'select_account' },
+                    },
+                  });
+                  if (error) alert('구글 로그인 오류: ' + error.message);
+                }}
+                className="w-full py-3.5 rounded-xl bg-[#D92027] hover:bg-[#b91c1c] text-white text-sm font-extrabold shadow-sm transition"
+              >
+                졸업생 일반 Google 로그인
+              </button>
+            </div>
+
             <div className="pt-4 border-t border-slate-200">
               <input
                 value={adminInput}
                 onChange={(e) => setAdminInput(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter' && adminInput.trim() === ADMIN_CODE) enterAdminMode(); }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && adminInput.trim() === ADMIN_CODE) enterAdminMode();
+                }}
                 placeholder="관리자 코드 (일반 이용자 입력 불필요)"
                 className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-xs text-slate-900 bg-white placeholder:text-slate-400"
               />
@@ -1106,11 +1168,17 @@ export default function HomePage() {
           </main>
         )}
 
-        {/* ===== 6. 재학생/졸업생 OCR 인증 ===== */}
+        {/* ===== 6. 재학생/졸업생 OCR 인증 (닉네임 + 이름/학번 AND 일치 검증) ===== */}
         {view === 'verify_student' && (
           <main className="p-5 space-y-4">
             <h2 className="text-lg font-extrabold text-[#103575] border-b pb-3">재학생 인증 (모바일 ID)</h2>
             <p className="text-xs text-slate-600">로그인 계정: <strong>{user?.email}</strong></p>
+            <input
+              value={stuNickname}
+              onChange={(e) => setStuNickname(e.target.value)}
+              placeholder="활동 닉네임 (예: 안양의수호자)"
+              className="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm text-slate-900 bg-white placeholder:text-slate-400"
+            />
             <input
               value={stuDept}
               onChange={(e) => setStuDept(e.target.value)}
@@ -1132,7 +1200,7 @@ export default function HomePage() {
               />
             </div>
             <p className="text-[11px] text-[#1B56B8]">
-              ※ 화면에는 실명 대신 <strong>{stuDept ? `${stuDept} ${stuNumber.length >= 4 ? `${stuNumber.slice(2, 4)}학번` : 'XX학번'}` : '컴퓨터공학과 25학번'}</strong> 형태로 표시됩니다.
+              ※ 화면에는 실명 대신 <strong>{stuNickname || '닉네임'} ({stuDept || '컴퓨터공학과'} {stuNumber.length >= 4 ? `${stuNumber.slice(2, 4)}학번` : 'XX학번'})</strong> 형태로 표시됩니다.
             </p>
             <input
               type="file"
@@ -1140,13 +1208,17 @@ export default function HomePage() {
               onChange={(e) => setStuFile(e.target.files?.[0] || null)}
               className="w-full text-xs text-slate-900 bg-white border border-dashed border-[#1B56B8] rounded-xl p-3"
             />
-            {ocrStatus && <p className="text-xs font-bold text-[#1B56B8]">{ocrStatus}</p>}
+            {ocrStatus && (
+              <p className={`text-xs font-bold ${ocrStatus.startsWith('✓') ? 'text-emerald-700' : 'text-[#D92027]'}`}>
+                {ocrStatus}
+              </p>
+            )}
             <button
               disabled={isLoading}
               onClick={() => handleVerifyDocument('student')}
               className="w-full py-3.5 rounded-xl bg-[#1B56B8] text-white text-sm font-extrabold"
             >
-              {isLoading ? '판독 중...' : '모바일 ID 판독 및 인증 완료'}
+              {isLoading ? '판독 및 대조 중...' : '모바일 ID 판독 및 인증 완료'}
             </button>
           </main>
         )}
@@ -1155,6 +1227,12 @@ export default function HomePage() {
           <main className="p-5 space-y-4">
             <h2 className="text-lg font-extrabold text-[#991B1B] border-b pb-3">졸업생 인증 (졸업증명서)</h2>
             <p className="text-xs text-slate-600">로그인 계정: <strong>{user?.email}</strong></p>
+            <input
+              value={stuNickname}
+              onChange={(e) => setStuNickname(e.target.value)}
+              placeholder="활동 닉네임 (예: 영암선배14)"
+              className="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm text-slate-900 bg-white placeholder:text-slate-400"
+            />
             <input
               value={stuDept}
               onChange={(e) => setStuDept(e.target.value)}
@@ -1181,13 +1259,17 @@ export default function HomePage() {
               onChange={(e) => setStuFile(e.target.files?.[0] || null)}
               className="w-full text-xs text-slate-900 bg-white border border-dashed border-[#D92027] rounded-xl p-3"
             />
-            {ocrStatus && <p className="text-xs font-bold text-[#D92027]">{ocrStatus}</p>}
+            {ocrStatus && (
+              <p className={`text-xs font-bold ${ocrStatus.startsWith('✓') ? 'text-emerald-700' : 'text-[#D92027]'}`}>
+                {ocrStatus}
+              </p>
+            )}
             <button
               disabled={isLoading}
               onClick={() => handleVerifyDocument('alumni')}
               className="w-full py-3.5 rounded-xl bg-[#D92027] text-white text-sm font-extrabold"
             >
-              {isLoading ? '판독 중...' : '졸업증명서 판독 및 인증 완료'}
+              {isLoading ? '판독 및 대조 중...' : '졸업증명서 판독 및 인증 완료'}
             </button>
           </main>
         )}
@@ -1231,13 +1313,13 @@ export default function HomePage() {
               <button onClick={() => setView('home')} className="text-xs font-bold text-slate-500">← 홈으로</button>
             </div>
             <div className="bg-blue-50 p-4 rounded-2xl text-xs text-slate-700 leading-relaxed space-y-1.5">
-              <p className="font-extrabold text-[#103575] text-sm">Step 1. Google 로그인 및 학과/학번 인증</p>
-              <p>• <strong>재학생:</strong> 상단 [로그인] → <strong>@sungkyul.ac.kr</strong> 계정 로그인 → 학과·학번 입력 및 모바일 ID 사진 업로드</p>
-              <p>• 화면에는 실명 대신 <strong>컴퓨터공학과 25학번</strong> 형태로 안전하게 표시됩니다.</p>
+              <p className="font-extrabold text-[#103575] text-sm">Step 1. Google 로그인 및 본인 인증</p>
+              <p>• <strong>재학생:</strong> 학교 계정(<strong>@sungkyul.ac.kr</strong>) 로그인 → 닉네임·학과·이름·학번 입력 및 모바일 ID 사진 업로드</p>
+              <p>• <strong>졸업생:</strong> 일반 Google 계정 로그인 → 닉네임·학과·이름 입력 및 졸업증명서 사진 업로드</p>
             </div>
             <div className="bg-white p-4 rounded-2xl border border-slate-200 text-xs text-slate-700 leading-relaxed space-y-1.5">
               <p className="font-extrabold text-slate-900 text-sm">Step 2. 교통비 지원 요청 & 1:1 매칭</p>
-              <p>• 홈 화면 하단 <strong>[+ 요청글 쓰기]</strong>에서 이동 경로, 금액, 계좌를 등록하세요.</p>
+              <p>• 홈 화면 하단 <strong>[+ 요청글 쓰기]</strong>에서 이동 경로, 금액, 계좌, 증빙 사진 3장을 등록하세요.</p>
             </div>
             <button
               onClick={() => setView('photo_guide')}
@@ -1307,17 +1389,17 @@ export default function HomePage() {
                       </tr>
                       <tr>
                         <td className="p-2 font-bold">재학생 인증</td>
-                        <td className="p-2">성명, 학번(8자리), 학과명, 모바일 ID 등 학생증 화면/사진(판독 후 미저장)</td>
+                        <td className="p-2">닉네임, 성명, 학번(8자리), 학과명, 모바일 ID 등 학생증 화면/사진(판독 후 미저장)</td>
                         <td className="p-2">동의</td>
                       </tr>
                       <tr>
                         <td className="p-2 font-bold">졸업생 인증</td>
-                        <td className="p-2">성명(선택), 출신 학과명, 학번(선택), 졸업증명서 사진(판독 후 미저장)</td>
+                        <td className="p-2">닉네임, 성명, 출신 학과명, 학번(선택), 졸업증명서 사진(판독 후 미저장)</td>
                         <td className="p-2">동의</td>
                       </tr>
                       <tr>
                         <td className="p-2 font-bold">교통비 지원 요청</td>
-                        <td className="p-2">작성자 표기(학과 XX학번 또는 마스킹 이름), 교통수단, 이동 경로, 예상 금액, 은행명, 계좌번호, 요청 메시지, 결제 영수증, 현장·도착 사진</td>
+                        <td className="p-2">작성자 표기(닉네임·학과 XX학번), 교통수단, 이동 경로, 예상 금액, 은행명, 계좌번호, 요청 메시지, 결제 영수증, 현장·도착 사진</td>
                         <td className="p-2">동의</td>
                       </tr>
                       <tr>
@@ -1338,13 +1420,12 @@ export default function HomePage() {
                     </tbody>
                   </table>
                 </div>
-                <p className="text-[11.5px]">② 본 서비스는 이용자의 실명을 다른 이용자에게 공개하지 않으며, 학과명과 학번의 3~4번째 숫자(예: 컴퓨터공학과 25학번) 또는 성명 중간 글자 마스킹(예: 이ㅇ우) 형태로만 표기합니다.</p>
+                <p className="text-[11.5px]">② 본 서비스는 이용자의 실명을 다른 이용자에게 공개하지 않으며, 닉네임과 학과·학번(예: 닉네임 (컴퓨터공학과 25학번)) 형태로만 표기합니다.</p>
                 <p className="text-[11.5px]">③ 이용자는 개인정보 수집·이용에 대한 동의를 거부할 수 있으나, 거부할 경우 해당 기능(지원 요청, 매칭, 카풀 등)의 이용이 제한됩니다.</p>
               </section>
 
               <section className="space-y-2">
                 <h3 className="text-[13px] font-extrabold text-[#103575]">제3조(공개 범위 및 제3자 제공)</h3>
-                <p className="text-[11.5px]">① 운영자는 이용자가 신청·게시한 기능에 따라 다음 범위에서 최소한의 정보를 공개·제공합니다.</p>
                 <div className="overflow-x-auto rounded-xl border border-slate-200">
                   <table className="w-full text-[11px] text-left border-collapse">
                     <thead className="bg-slate-100 text-slate-800">
@@ -1357,7 +1438,7 @@ export default function HomePage() {
                     <tbody className="divide-y divide-slate-100">
                       <tr>
                         <td className="p-2 font-bold">전체 이용자</td>
-                        <td className="p-2">지원 요청 건수, 누적 후원 합계, 응원·감사 인사, 작성자 표기(학과 XX학번)</td>
+                        <td className="p-2">지원 요청 건수, 누적 후원 합계, 응원·감사 인사, 작성자 표기</td>
                         <td className="p-2">플랫폼 현황 확인 (서비스 종료 시까지)</td>
                       </tr>
                       <tr>
@@ -1378,7 +1459,6 @@ export default function HomePage() {
                     </tbody>
                   </table>
                 </div>
-                <p className="text-[11.5px]">② 정보를 제공받은 이용자는 해당 목적과 기간 내에서만 정보를 이용해야 하며, 무단 저장·캡처·외부 유포를 금지합니다.</p>
               </section>
 
               <section className="space-y-1.5">
@@ -1417,7 +1497,7 @@ export default function HomePage() {
               <p><strong>제1조(목적)</strong> 본 약관은 성결대학교 학생총회 참석을 위한 재학생 교통비 지원 및 선후배 간 1:1 매칭 플랫폼 ‘靈岩聖潔’의 이용 조건과 절차를 규정함을 목적으로 합니다.</p>
               <p><strong>제3조(운영자의 지위)</strong> 운영자는 비영리·자율 운영 주체로서 후원금을 보관·예치·중개하지 않으며, 이용자 간 직접 송금 정보만 안전하게 연결합니다.</p>
               <p><strong>제12조(무료 동승의 원칙)</strong> 동승 지원(카풀)은 순수한 호의에 기반한 무료 동승만을 원칙으로 하며, 어떠한 경우에도 금전적 대가를 요구할 수 없습니다.</p>
-              <p><strong>제13조(개인정보의 보호)</strong> 운영자는 실명 대신 학과·학번(또는 마스킹)으로 표기하며, 계좌번호 등 민감 정보는 매칭 시 5분간만 공개합니다.</p>
+              <p><strong>제13조(개인정보의 보호)</strong> 운영자는 실명 대신 닉네임·학과·학번으로 표기하며, 계좌번호 등 민감 정보는 매칭 시 5분간만 공개합니다.</p>
               <p className="text-slate-400">※ 세부 개인정보 처리는 개인정보 처리방침을 따릅니다.</p>
             </div>
           </main>

@@ -18,7 +18,7 @@ export default function PhotoGuideView({ onBack, onOpenPrivacy }: PhotoGuideView
 
   return (
     <main className="pb-12 bg-[#f4f7fc] min-h-screen">
-      {/* 상단 다크 블루 브리핑 헤더 (기존과 차별화) */}
+      {/* 상단 다크 블루 브리핑 헤더 */}
       <section className="bg-gradient-to-br from-[#0F2A5C] via-[#17428F] to-[#1D54B5] text-white px-5 pt-5 pb-6">
         <div className="flex items-center justify-between mb-3">
           <span className="bg-[#FFD117] text-[#0F2A5C] text-[10px] font-black px-2 py-0.5 rounded tracking-wide">
@@ -37,7 +37,6 @@ export default function PhotoGuideView({ onBack, onOpenPrivacy }: PhotoGuideView
           개인정보(주민번호·카드번호·타인 얼굴)는 반드시 가린 뒤 업로드합니다.
         </p>
 
-        {/* 탭 필터 */}
         <div className="grid grid-cols-4 gap-1.5 mt-4 bg-white/10 p-1 rounded-xl">
           {[
             { id: 'all', label: '전체 보기' },
@@ -76,7 +75,6 @@ export default function PhotoGuideView({ onBack, onOpenPrivacy }: PhotoGuideView
               </div>
             </div>
 
-            {/* 새로 제작한 SVG 모던 다이어그램 */}
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-4">
               <svg viewBox="0 0 320 120" className="w-full h-auto" aria-label="현장 인증 가이드 예시">
                 <rect x="0" y="0" width="320" height="120" rx="10" fill="#e8eef7" />
@@ -129,7 +127,6 @@ export default function PhotoGuideView({ onBack, onOpenPrivacy }: PhotoGuideView
               </div>
             </div>
 
-            {/* 3대 필수 확인 항목 뱃지 */}
             <div className="grid grid-cols-3 gap-2 text-center">
               {[
                 { title: '결제 금액', sub: '지원 요청액과 일치' },
@@ -143,7 +140,6 @@ export default function PhotoGuideView({ onBack, onOpenPrivacy }: PhotoGuideView
               ))}
             </div>
 
-            {/* 새로 제작한 SVG 영수증 마스킹 예시 */}
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-4">
               <svg viewBox="0 0 320 132" className="w-full h-auto" aria-label="영수증 필수 확인 및 가림 영역">
                 <rect x="0" y="0" width="320" height="132" rx="10" fill="#f1f5f9" />
@@ -219,7 +215,6 @@ export default function PhotoGuideView({ onBack, onOpenPrivacy }: PhotoGuideView
           </section>
         )}
 
-        {/* 반려·지연 사유 요약 & 개인정보 안내 */}
         <section className="bg-amber-50 rounded-2xl p-4 border border-amber-200 space-y-2 text-xs text-amber-950">
           <p className="font-extrabold text-sm">제출 전 마지막 체크</p>
           <ul className="list-disc list-inside space-y-1 leading-relaxed">
