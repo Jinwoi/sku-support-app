@@ -113,6 +113,11 @@ export default function HomePage() {
   const [cpTime, setCpTime] = useState('');
   const [cpMsg, setCpMsg] = useState('');
 
+  // 권한 판별 변수
+  const isStudent = profile?.role === 'STUDENT';
+  const isAlumni = profile?.role === 'ALUMNI';
+  const isAdmin = profile?.role === 'ADMIN' || user?.isAdmin;
+
   useEffect(() => {
     fetchRequests();
     fetchCarpools();
@@ -364,6 +369,14 @@ export default function HomePage() {
       alert('본인이 작성한 글에는 매칭할 수 없습니다.');
       return;
     }
+    if (isStudent && item.carpool_type === 'NEED_RIDE') {
+      alert('재학생끼리는 카풀 매칭을 할 수 없습니다. 졸업생(선배)의 태워 주기 글만 매칭 가능합니다.');
+      return;
+    }
+    if (isAlumni && item.carpool_type === 'OFFER_RIDE') {
+      alert('졸업생끼리는 카풀 매칭을 할 수 없습니다. 재학생(후배)의 동승 희망 글만 매칭 가능합니다.');
+      return;
+    }
 
     const displayMatcher = formatDisplayName(profile || { name: user.email });
 
@@ -433,10 +446,10 @@ export default function HomePage() {
           </button>
         </header>
 
-        {/* ===== 1. 홈(메인) 페이지 (영암성결·로고·후원금 총합 유지 + 새 카드형 UI) ===== */}
+        {/* ===== 1. 홈(메인) 페이지 ===== */}
         {view === 'home' && (
           <>
-            {/* 유지: 영암성결 + 배경 로고 + 누적 후원금 총합 히어로 배너 */}
+            {/* 영암성결 + 배경 로고 + 누적 후원금 총합 히어로 배너 */}
             <section className="relative bg-gradient-to-b from-[#17428F] to-[#1D54B5] text-white px-5 pt-7 pb-9 overflow-hidden">
               <img
                 src="/sku-logo.png"
@@ -475,7 +488,7 @@ export default function HomePage() {
               </div>
             </section>
 
-            {/* 신규 카드형 본문 UI */}
+            {/* 카드형 본문 UI */}
             <main className="px-4 -mt-4 relative z-20 space-y-3.5 pb-6">
               {/* 영암성결 학생총회 안내 카드 */}
               <section className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
@@ -580,7 +593,7 @@ export default function HomePage() {
                 </ul>
               </section>
 
-              {/* 자동 매칭 카드 */}
+              {/* 자동 매칭 카드 (재학생 차단) */}
               <section className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
                 <div>
                   <h3 className="text-sm font-extrabold text-slate-900">자동 매칭</h3>
@@ -588,12 +601,21 @@ export default function HomePage() {
                     금액만 정하시면 기다리는 후배와 1:1로 즉시 연결해 드려요.
                   </p>
                 </div>
-                <button
-                  onClick={() => alert('아래 후원 요청 목록에서 1:1 매칭하기 버튼을 눌러주세요.')}
-                  className="w-full py-3 rounded-xl bg-[#1B56B8] hover:bg-[#103575] text-white text-sm font-extrabold transition"
-                >
-                  자동 매칭 열기
-                </button>
+                {isStudent ? (
+                  <div className="w-full py-3 rounded-xl bg-slate-100 text-slate-500 text-xs font-bold text-center">
+                    후원 매칭은 졸업생(선배) 계정에서만 가능합니다.
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => {
+                      if (!user) { setView('login'); return; }
+                      alert('아래 후원 요청 목록에서 1:1 매칭하기 버튼을 눌러주세요.');
+                    }}
+                    className="w-full py-3 rounded-xl bg-[#1B56B8] hover:bg-[#103575] text-white text-sm font-extrabold transition"
+                  >
+                    자동 매칭 열기
+                  </button>
+                )}
               </section>
 
               {/* 후원 요청 리스트 영역 */}
@@ -602,12 +624,14 @@ export default function HomePage() {
                   <h3 className="text-base font-extrabold text-slate-900">
                     후원 요청 <span className="text-[#D92027]">{filteredRequests.length}건</span>
                   </h3>
-                  <button
-                    onClick={() => setView(user ? 'write' : 'login')}
-                    className="text-xs font-bold text-[#1B56B8] bg-white border border-blue-200 px-3 py-1.5 rounded-lg"
-                  >
-                    + 요청글 쓰기
-                  </button>
+                  {!isAlumni && (
+                    <button
+                      onClick={() => setView(user ? 'write' : 'login')}
+                      className="text-xs font-bold text-[#1B56B8] bg-white border border-blue-200 px-3 py-1.5 rounded-lg"
+                    >
+                      + 요청글 쓰기
+                    </button>
+                  )}
                 </div>
 
                 <div className="flex gap-1.5">
@@ -651,15 +675,21 @@ export default function HomePage() {
                         {r.message && <p className="text-xs text-slate-600 leading-relaxed">{r.message}</p>}
                         <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
                           <span className="text-[11px] text-slate-400">계좌는 매칭 시 5분간 공개</span>
-                          <button
-                            onClick={() => {
-                              if (!user) { setView('login'); return; }
-                              alert(`${r.author_name} 학우님과 1:1 매칭 요청이 접수되었습니다.`);
-                            }}
-                            className="px-4 py-2 rounded-xl bg-[#1B56B8] text-white text-xs font-bold"
-                          >
-                            1:1 매칭하기
-                          </button>
+                          {isStudent ? (
+                            <span className="px-3.5 py-2 rounded-xl bg-slate-100 text-slate-400 text-xs font-bold">
+                              선배 전용 매칭
+                            </span>
+                          ) : (
+                            <button
+                              onClick={() => {
+                                if (!user) { setView('login'); return; }
+                                alert(`${r.author_name} 학우님과 1:1 매칭 요청이 접수되었습니다.`);
+                              }}
+                              className="px-4 py-2 rounded-xl bg-[#1B56B8] text-white text-xs font-bold"
+                            >
+                              1:1 매칭하기
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -753,7 +783,7 @@ export default function HomePage() {
           </main>
         )}
 
-        {/* ===== 3. 무료 카풀(태워 주기) 전용 페이지 ===== */}
+        {/* ===== 3. 무료 카풀(태워 주기) 전용 페이지 (권한별 버튼 분리 & 매칭 차단) ===== */}
         {view === 'carpool' && (
           <main className="p-5 space-y-4">
             <div className="border-b pb-3">
@@ -763,33 +793,37 @@ export default function HomePage() {
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                onClick={() => {
-                  if (!user) { setView('login'); return; }
-                  setCpFormType(cpFormType === 'NEED_RIDE' ? null : 'NEED_RIDE');
-                }}
-                className={`py-3 rounded-xl text-xs font-extrabold border transition ${
-                  cpFormType === 'NEED_RIDE'
-                    ? 'bg-[#1B56B8] text-white border-[#1B56B8]'
-                    : 'bg-blue-50 text-[#1B56B8] border-blue-200'
-                }`}
-              >
-                + 동승 희망 (재학생)
-              </button>
-              <button
-                onClick={() => {
-                  if (!user) { setView('login'); return; }
-                  setCpFormType(cpFormType === 'OFFER_RIDE' ? null : 'OFFER_RIDE');
-                }}
-                className={`py-3 rounded-xl text-xs font-extrabold border transition ${
-                  cpFormType === 'OFFER_RIDE'
-                    ? 'bg-[#D92027] text-white border-[#D92027]'
-                    : 'bg-red-50 text-[#D92027] border-red-200'
-                }`}
-              >
-                + 태워 주기 (졸업생)
-              </button>
+            <div className={`grid gap-2 ${isAdmin || !user ? 'grid-cols-2' : 'grid-cols-1'}`}>
+              {(!user || isStudent || isAdmin) && (
+                <button
+                  onClick={() => {
+                    if (!user) { setView('login'); return; }
+                    setCpFormType(cpFormType === 'NEED_RIDE' ? null : 'NEED_RIDE');
+                  }}
+                  className={`py-3 rounded-xl text-xs font-extrabold border transition ${
+                    cpFormType === 'NEED_RIDE'
+                      ? 'bg-[#1B56B8] text-white border-[#1B56B8]'
+                      : 'bg-blue-50 text-[#1B56B8] border-blue-200'
+                  }`}
+                >
+                  + 동승 희망 (재학생)
+                </button>
+              )}
+              {(!user || isAlumni || isAdmin) && (
+                <button
+                  onClick={() => {
+                    if (!user) { setView('login'); return; }
+                    setCpFormType(cpFormType === 'OFFER_RIDE' ? null : 'OFFER_RIDE');
+                  }}
+                  className={`py-3 rounded-xl text-xs font-extrabold border transition ${
+                    cpFormType === 'OFFER_RIDE'
+                      ? 'bg-[#D92027] text-white border-[#D92027]'
+                      : 'bg-red-50 text-[#D92027] border-red-200'
+                  }`}
+                >
+                  + 태워 주기 (졸업생)
+                </button>
+              )}
             </div>
 
             {cpFormType && (
@@ -876,6 +910,10 @@ export default function HomePage() {
                       <span className="text-[11px] text-slate-500">{c.author_name}</span>
                       {c.status === 'MATCHED' ? (
                         <span className="text-[11px] font-bold text-emerald-700">매칭 완료 ({c.matched_by})</span>
+                      ) : (isStudent && c.carpool_type === 'NEED_RIDE') || (isAlumni && c.carpool_type === 'OFFER_RIDE') ? (
+                        <span className="text-[11px] font-bold text-slate-400">
+                          {isStudent ? '졸업생 매칭 대기' : '재학생 매칭 대기'}
+                        </span>
                       ) : (
                         <button
                           onClick={() => handleMatchCarpool(c)}
@@ -942,7 +980,7 @@ export default function HomePage() {
           </main>
         )}
 
-        {/* ===== 6. 재학생/졸업생 OCR 인증 (학과명 입력 추가) ===== */}
+        {/* ===== 6. 재학생/졸업생 OCR 인증 ===== */}
         {view === 'verify_student' && (
           <main className="p-5 space-y-4">
             <h2 className="text-lg font-extrabold text-[#103575] border-b pb-3">재학생 인증 (모바일 ID)</h2>
