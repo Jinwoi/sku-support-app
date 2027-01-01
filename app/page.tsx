@@ -10,8 +10,6 @@ const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 );
 
-const ADMIN_CODE = 'dhkdeoqkrdlwlsdnslacnfehd';
-
 const BANKS = [
   '카카오뱅크', '토스뱅크', '케이뱅크', '국민은행', '신한은행', '우리은행',
   '하나은행', '농협은행', '기업은행', 'SC제일은행', '한국씨티은행',
@@ -339,9 +337,6 @@ export default function HomePage() {
   const [cheerInput, setCheerInput] = useState('');
   const [cheers, setCheers] = useState<any[]>([]);
 
-  // 관리자 코드 입력
-  const [adminInput, setAdminInput] = useState('');
-
   // OCR 본인 확인 인증 상태
   const [stuNickname, setStuNickname] = useState('');
   const [stuName, setStuName] = useState('');
@@ -388,8 +383,8 @@ export default function HomePage() {
   const [ppReceiptFile, setPpReceiptFile] = useState<File | null>(null);
   const [ppOcrStatus, setPpOcrStatus] = useState('');
 
-  // 권한 및 인증 판별 변수
-  const isAdmin = profile?.role === 'ADMIN' || Boolean(user?.isAdmin);
+  // 권한 및 인증 판별 변수 (서버 DB profiles 기반)
+  const isAdmin = profile?.role === 'ADMIN';
   const isStudent = profile?.role === 'STUDENT';
   const isAlumni = profile?.role === 'ALUMNI';
   const isVerified = Boolean(profile?.is_verified) || isAdmin;
@@ -440,7 +435,7 @@ export default function HomePage() {
           setStuDept(prof.department || '');
           setStuName(prof.name || '');
           setStuNumber(prof.student_id || '');
-          if (prof.is_verified && !sessionStorage.getItem('sku_guide_shown')) {
+          if (prof.is_verified && prof.role !== 'ADMIN' && !sessionStorage.getItem('sku_guide_shown')) {
             setView('guide');
             sessionStorage.setItem('sku_guide_shown', '1');
           }
@@ -486,25 +481,8 @@ export default function HomePage() {
     if (data) setCheers(data);
   }
 
-  function enterAdminMode() {
-    setUser({ id: 'admin', email: '관리자 모드 (ADMIN)', isAdmin: true });
-    setProfile({
-      nickname: '총회운영진',
-      name: '관리자',
-      department: '학생총회 운영진',
-      student_id: '',
-      role: 'ADMIN',
-      is_verified: true,
-    });
-    setAdminInput('');
-    setView('home');
-    alert('관리자 모드로 전환되었습니다.');
-  }
-
   async function handleLogout() {
-    if (!user?.isAdmin) {
-      await supabase.auth.signOut();
-    }
+    await supabase.auth.signOut();
     setUser(null);
     setProfile(null);
     setStuNickname('');
@@ -575,7 +553,7 @@ export default function HomePage() {
         }
       }
 
-      if (user && !user.isAdmin) {
+      if (user) {
         const payload = {
           id: user.id,
           email: user.email,
@@ -1079,7 +1057,7 @@ export default function HomePage() {
           onClick={() => setView(user ? 'account' : 'login')}
           className="text-xs font-bold border border-white/70 bg-white/10 hover:bg-white/20 text-white px-3.5 py-1.5 rounded-full transition shrink-0"
         >
-          {user ? (user.isAdmin ? '관리자' : '내 계정') : '로그인'}
+          {user ? (isAdmin ? '관리자' : '내 계정') : '로그인'}
         </button>
       </header>
 
@@ -2082,18 +2060,6 @@ export default function HomePage() {
           >
             로그인 방법 안내 · 모바일 ID 예시 보기
           </button>
-
-          <div className="pt-4 border-t border-slate-200 md:max-w-sm">
-            <input
-              value={adminInput}
-              onChange={(e) => setAdminInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && adminInput.trim() === ADMIN_CODE) enterAdminMode();
-              }}
-              placeholder="관리자 코드 (일반 이용자 입력 불필요)"
-              className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-xs text-slate-900 bg-white placeholder:text-slate-400"
-            />
-          </div>
         </main>
       )}
 
