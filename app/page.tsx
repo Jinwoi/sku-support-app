@@ -903,15 +903,15 @@ export default function HomePage() {
                 </section>
               )}
 
-              {/* 상태별 맞춤 안내 카드: 비로그인(로그인 방법) / 졸업생(카풀·지원·선결제) / 재학생(인증 안내) */}
+              {/* 상태별 맞춤 안내 카드: 비로그인·미인증(로그인 방법 안내) / 졸업생(카풀·지원·선결제) / 인증된 재학생·관리자(인증 안내) */}
               <section className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className="bg-amber-100 text-amber-800 text-[10px] font-extrabold px-2 py-0.5 rounded">
-                      {!user ? '로그인 안내' : isAlumni ? '선배님 안내' : '안내'}
+                      {!user || !isVerified ? '로그인' : isAlumni ? '선배님 안내' : '안내'}
                     </span>
                     <h2 className="text-[14px] font-extrabold text-[#103575]">
-                      {!user
+                      {!user || !isVerified
                         ? '로그인 및 인증 방법'
                         : isAlumni
                         ? '졸업생(선배) 이용 안내'
@@ -919,15 +919,15 @@ export default function HomePage() {
                     </h2>
                   </div>
                   <button
-                    onClick={() => setView(!user || isAlumni ? 'guide' : 'photo_guide')}
+                    onClick={() => setView(!user || !isVerified || isAlumni ? 'guide' : 'photo_guide')}
                     className="text-[11px] font-bold text-[#1B56B8] underline underline-offset-2"
                   >
-                    {!user ? '모바일 ID 예시' : isAlumni ? '상세 보기' : '사진·영수증 안내'}
+                    {!user || !isVerified ? '로그인 방법 안내' : isAlumni ? '상세 보기' : '사진·영수증 안내'}
                   </button>
                 </div>
 
-                {/* 1) 비로그인 상태: 로그인 방법 */}
-                {!user && (
+                {/* 1) 비로그인 또는 미인증 상태: 로그인 방법 안내 */}
+                {(!user || !isVerified) && (
                   <div className="space-y-2 text-[11.5px] text-slate-700">
                     <div className="bg-blue-50/70 rounded-xl p-3 space-y-1">
                       <p className="font-extrabold text-[#103575]">재학생 로그인 순서</p>
@@ -942,8 +942,8 @@ export default function HomePage() {
                   </div>
                 )}
 
-                {/* 2) 졸업생(선배) 로그인 상태: 카풀 매칭법 · 교통비 지원법 · 선결제 안내 */}
-                {user && isAlumni && (
+                {/* 2) 인증된 졸업생(선배) 로그인 상태: 카풀 매칭법 · 교통비 지원법 · 선결제 안내 */}
+                {user && isVerified && isAlumni && (
                   <div className="bg-slate-50 rounded-xl p-3 space-y-2 text-[11.5px] text-slate-700">
                     <p>
                       <strong className="text-[#D92027] inline-block w-[74px]">카풀 매칭법</strong>
@@ -960,8 +960,8 @@ export default function HomePage() {
                   </div>
                 )}
 
-                {/* 3) 재학생·관리자 로그인 상태: 기존 인증 안내 */}
-                {user && !isAlumni && (
+                {/* 3) 인증된 재학생·관리자 로그인 상태: 기존 인증 안내 */}
+                {user && isVerified && !isAlumni && (
                   <>
                     <p className="text-xs text-slate-600 leading-relaxed">
                       학교를 향한 진심으로 모여주신 학우 여러분과 선배님들께 진심으로 감사드립니다.
