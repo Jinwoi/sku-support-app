@@ -1,33 +1,27 @@
-import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
-import "./globals.css";
+import type { Metadata } from 'next';
+import './globals.css';
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
-
-export const metadata = {
-  title: '성결대학교 교통비 지원',
-  description: '성결대학교 학생총회 교통비 지원 플랫폼 靈岩聖潔',
-  icons: {
-    icon: '/sku-logo.png',
-    apple: '/sku-logo.png',
-  },
+export const metadata: Metadata = {
+  title: '성결대학교 학생총회 지원 플랫폼 (靈岩聖潔)',
+  description: '성결대학교 학생총회 교통비 지원 · 무료 카풀 · 선결제 커뮤니티 플랫폼',
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
   return (
-    <html
-      lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
-    >
-      <body className="min-h-full flex flex-col">{children}</body>
+    <html lang="ko">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600;700;900&display=swap"
+          rel="stylesheet"
+        />
+      </head>
+      <body className="antialiased bg-[#f4f7fc] text-slate-900">{children}</body>
     </html>
   );
 }
