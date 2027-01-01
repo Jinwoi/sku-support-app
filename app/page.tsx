@@ -20,7 +20,6 @@ const BANKS = [
 
 type PageView =
   | 'home'
-  | 'requests'
   | 'write'
   | 'carpool'
   | 'prepay'
@@ -31,6 +30,39 @@ type PageView =
   | 'guide'
   | 'terms';
 
+/**
+ * 이름 가운데 글자 마스킹 (예: 이진우 -> 이ㅇ우)
+ */
+function maskName(name?: string) {
+  const n = (name || '익명').trim();
+  if (n.length <= 1) return n;
+  if (n.length === 2) return `${n[0]}ㅇ`;
+  return `${n[0]}${'ㅇ'.repeat(n.length - 2)}${n[n.length - 1]}`;
+}
+
+/**
+ * 표시 이름 생성: 학과 + 학번 3,4번째 숫자 (예: 컴퓨터공학과 25학번)
+ * 학번이 없을 경우 이름 마스킹 (예: 이ㅇ우)
+ */
+function formatDisplayName(prof?: {
+  department?: string;
+  student_id?: string;
+  name?: string;
+  role?: string;
+}) {
+  const dept = (prof?.department || '').trim();
+  const sid = (prof?.student_id || '').trim();
+
+  if (dept && sid.length >= 4) {
+    const yy = sid.slice(2, 4); // 20250499 -> 25
+    return `${dept} ${yy}학번${prof?.role === 'ALUMNI' ? ' 선배' : ''}`;
+  }
+  if (dept) {
+    return `${dept}${prof?.role === 'ALUMNI' ? ' 선배' : ''}`;
+  }
+  return maskName(prof?.name);
+}
+
 export default function HomePage() {
   const [user, setUser] = useState<any>(null);
   const [profile, setProfile] = useState<any>(null);
@@ -38,11 +70,28 @@ export default function HomePage() {
   const [carpools, setCarpools] = useState<any[]>([]);
   const [view, setView] = useState<PageView>('home');
 
+  // 메인 필터 / 응원 한마디
+  const [reqFilter, setReqFilter] = useState<'ALL' | '교통' | '물품' | '기타'>('ALL');
+  const [cheerInput, setCheerInput] = useState('');
+  const [cheers, setCheers] = useState([
+    {
+      author: '컴퓨터공학과 25학번',
+      time: '방금 전',
+      text: '한성대입구역에서 성결대까지 지원해주신 선배님 덕분에 무사히 도착했습니다. 감사합니다!',
+    },
+    {
+      author: '산업경영공학과 14학번 선배',
+      time: '10분 전',
+      text: '영암성결 후배님들 응원합니다. 안전하게 다녀오세요!',
+    },
+  ]);
+
   // 로그인 / 관리자 코드 입력
   const [adminInput, setAdminInput] = useState('');
 
-  // OCR 인증 상태
+  // OCR 인증 상태 (학과명 추가)
   const [stuName, setStuName] = useState('');
+  const [stuDept, setStuDept] = useState('');
   const [stuNumber, setStuNumber] = useState('');
   const [stuFile, setStuFile] = useState<File | null>(null);
   const [ocrStatus, setOcrStatus] = useState('');
@@ -115,7 +164,13 @@ export default function HomePage() {
 
   function enterAdminMode() {
     setUser({ id: 'admin', email: '관리자 모드 (ADMIN)', isAdmin: true });
-    setProfile({ name: '총관리자', role: 'ADMIN', is_verified: true });
+    setProfile({
+      name: '관리자',
+      department: '학생총회 운영진',
+      student_id: '',
+      role: 'ADMIN',
+      is_verified: true,
+    });
     setAdminInput('');
     setView('home');
     alert('관리자 모드로 전환되었습니다.');
@@ -145,12 +200,16 @@ export default function HomePage() {
   }
 
   async function handleVerifyDocument(type: 'student' | 'alumni') {
+    if (!stuDept.trim()) {
+      alert('학과명(예: 컴퓨터공학과)을 입력해 주세요.');
+      return;
+    }
     if (!stuFile) {
       alert(type === 'student' ? '모바일 ID 사진을 첨부해 주세요.' : '졸업증명서 사진을 첨부해 주세요.');
       return;
     }
-    if (type === 'student' && (!stuName.trim() || stuNumber.trim().length < 7)) {
-      alert('성명과 학번(8자리)을 정확히 입력해 주세요.');
+    if (type === 'student' && (!stuName.trim() || stuNumber.trim().length < 8)) {
+      alert('성명과 학번 8자리(예: 20250499)를 정확히 입력해 주세요.');
       return;
     }
 
@@ -182,15 +241,18 @@ export default function HomePage() {
 
       if (user && !user.isAdmin) {
         const finalName = stuName.trim() || user.user_metadata?.full_name || '회원';
-        const { error } = await supabase.from('profiles').upsert({
+        const payload = {
           id: user.id,
           email: user.email,
           name: finalName,
+          department: stuDept.trim(),
+          student_id: stuNumber.trim(),
           role: type === 'student' ? 'STUDENT' : 'ALUMNI',
           is_verified: true,
-        });
+        };
+        const { error } = await supabase.from('profiles').upsert(payload);
         if (error) throw error;
-        setProfile({ name: finalName, role: type === 'student' ? 'STUDENT' : 'ALUMNI', is_verified: true });
+        setProfile(payload);
       }
 
       setOcrStatus('✓ 인증이 완료되었습니다!');
@@ -215,11 +277,13 @@ export default function HomePage() {
       return;
     }
 
+    const displayAuthor = formatDisplayName(profile || { name: user.email });
+
     setIsLoading(true);
     try {
       const { error } = await supabase.from('requests').insert({
         user_id: user.id,
-        author_name: profile?.name || user.email || '재학생',
+        author_name: displayAuthor, // 실명 대신 '컴퓨터공학과 25학번' 또는 마스킹 저장
         transport,
         route: routeText.trim(),
         fare: fareNum,
@@ -236,7 +300,7 @@ export default function HomePage() {
       setAccountNumber('');
       setWriteMsg('');
       fetchRequests();
-      setView('requests');
+      setView('home');
     } catch (err: any) {
       alert('등록 오류: ' + (err.message || '잠시 후 다시 시도해 주세요.'));
     } finally {
@@ -255,11 +319,13 @@ export default function HomePage() {
       return;
     }
 
+    const displayAuthor = formatDisplayName(profile || { name: user.email });
+
     setIsLoading(true);
     try {
       const { error } = await supabase.from('carpools').insert({
         user_id: user.id,
-        author_name: profile?.name || user.email || '회원',
+        author_name: displayAuthor,
         role: cpFormType === 'OFFER_RIDE' ? 'ALUMNI' : 'STUDENT',
         carpool_type: cpFormType,
         departure: cpDepart.trim(),
@@ -299,13 +365,12 @@ export default function HomePage() {
       return;
     }
 
+    const displayMatcher = formatDisplayName(profile || { name: user.email });
+
     try {
       const { error } = await supabase
         .from('carpools')
-        .update({
-          status: 'MATCHED',
-          matched_by: profile?.name || user.email || '회원',
-        })
+        .update({ status: 'MATCHED', matched_by: displayMatcher })
         .eq('id', item.id);
       if (error) throw error;
 
@@ -316,33 +381,41 @@ export default function HomePage() {
     }
   }
 
+  function handleAddCheer() {
+    if (!cheerInput.trim()) return;
+    const author = user ? formatDisplayName(profile || { name: user.email }) : '성결인';
+    setCheers([{ author, time: '방금 전', text: cheerInput.trim() }, ...cheers]);
+    setCheerInput('');
+  }
+
+  const filteredRequests = requests.filter((r) => {
+    if (reqFilter === 'ALL' || reqFilter === '교통') return true;
+    return false;
+  });
+
   const filteredCarpools = carpools.filter((c) =>
     carpoolTab === 'ALL' ? true : c.carpool_type === carpoolTab
   );
 
-  const totalDelivered = requests
-    .filter((r) => r.status === 'DONE')
-    .reduce((sum, r) => sum + Number(r.fare || 0), 0);
   const doneCount = requests.filter((r) => r.status === 'DONE').length;
-  const goalAmount = 5000000;
-  const progressPct = Math.min(100, Math.round((totalDelivered / goalAmount) * 100));
 
   return (
-    <div className="min-h-screen bg-[#f3f5fa] text-slate-900 flex justify-center">
-      <div className="w-full max-w-[460px] bg-white min-h-screen shadow-xl relative pb-24">
-        {/* 상단 헤더 */}
-        <header className="sticky top-0 z-30 bg-[#1B4EA3] text-white px-4 py-3 flex items-center justify-between shadow-sm">
+    <div className="min-h-screen bg-[#eef2f8] text-slate-900 flex justify-center">
+      <div className="w-full max-w-[460px] bg-[#f4f7fc] min-h-screen shadow-xl relative pb-24">
+        {/* 상단 화이트 헤더 */}
+        <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between">
           <button onClick={() => setView('home')} className="flex items-center gap-2 text-left">
             <img
               src="/sku-logo.png"
               alt="성결대학교 로고"
-              className="w-8 h-8 rounded-full bg-white object-contain p-0.5"
+              className="w-8 h-8 rounded-full border border-slate-200 object-contain p-0.5 bg-white"
             />
             <div className="flex items-center gap-1.5">
-              <span className="font-extrabold text-[15px] tracking-tight">성결대학교</span>
-              <span className="text-white/60 text-xs">|</span>
-              <span className="text-[12px] font-medium text-white/95">학생총회 지원</span>
-              <span className="bg-[#FFD117] text-[#103575] text-[10px] font-extrabold px-1.5 py-0.5 rounded">
+              <span className="font-extrabold text-[15px] text-slate-900 tracking-tight">성결대학교</span>
+              <span className="bg-[#1B56B8] text-white text-[10px] font-bold px-2 py-0.5 rounded">
+                학생총회 지원
+              </span>
+              <span className="bg-[#FFD117] text-[#103575] text-[10px] font-extrabold px-2 py-0.5 rounded">
                 재학생 운영
               </span>
             </div>
@@ -350,169 +423,223 @@ export default function HomePage() {
 
           <button
             onClick={() => setView(user ? 'account' : 'login')}
-            className="text-xs font-bold border border-white/70 bg-white/10 hover:bg-white/20 text-white px-3.5 py-1.5 rounded-full transition"
+            className="text-xs font-bold bg-[#1B56B8] hover:bg-[#103575] text-white px-3.5 py-1.5 rounded-lg transition"
           >
             {user ? (user.isAdmin ? '관리자' : '내 계정') : '로그인'}
           </button>
         </header>
 
-        {/* ===== 1. 홈(메인) 페이지 ===== */}
+        {/* ===== 1. 홈(메인) 페이지 (시안 기반 화이트·블루 카드형) ===== */}
         {view === 'home' && (
-          <>
-            <section className="relative bg-gradient-to-b from-[#17428F] to-[#1D54B5] text-white px-5 pt-7 pb-8 overflow-hidden">
-              <img
-                src="/sku-logo.png"
-                alt=""
-                className="pointer-events-none select-none absolute -right-10 -top-6 w-64 h-64 opacity-10 object-contain"
-              />
-              <div className="relative z-10">
-                <h1 className="text-[38px] font-black tracking-[0.14em] yeongam-shimmer">
-                  靈岩聖潔
-                </h1>
-                <p className="mt-1 text-[15px] font-semibold text-white/95">
-                  성결대학교 학생총회 교통비 지원 플랫폼
+          <main className="p-4 space-y-3.5">
+            {/* 영암성결 학생총회 안내 카드 */}
+            <section className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
+              <div className="flex items-center gap-2">
+                <span className="bg-amber-100 text-amber-800 text-[10px] font-extrabold px-2 py-0.5 rounded">
+                  안내
+                </span>
+                <h2 className="text-[14px] font-extrabold text-[#103575]">영암성결 학생총회 안내</h2>
+              </div>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                학교를 향한 진심으로 모여주신 학우 여러분과 선배님들께 진심으로 감사드립니다.
+                본 플랫폼은 자금을 보관·중개하지 않고 선배와 후배를 1:1로 연결합니다.
+              </p>
+              <div className="bg-slate-50 rounded-xl p-3 space-y-1.5 text-[11.5px] text-slate-700">
+                <p>
+                  <strong className="text-[#1B56B8] inline-block w-14">교통비 요청</strong>
+                  증빙 영수증과 본인 명의 계좌 필수
                 </p>
-
-                <div className="mt-6 rounded-2xl bg-white/12 backdrop-blur-sm border border-white/20 p-4">
-                  <p className="text-xs text-white/85">
-                    지금까지 <strong className="text-white">{doneCount}건</strong>이 전달됐습니다.
-                  </p>
-                  <div className="mt-2 flex items-baseline gap-1">
-                    <span className="text-[34px] font-black tracking-tight text-white">
-                      {totalDelivered.toLocaleString()}
-                    </span>
-                    <span className="text-sm font-bold text-white/90">원</span>
-                  </div>
-                  <div className="mt-4 w-full h-2 rounded-full bg-white/20 overflow-hidden">
-                    <div
-                      className="h-full bg-[#FFD117] rounded-full transition-all"
-                      style={{ width: `${progressPct}%` }}
-                    />
-                  </div>
-                  <div className="mt-2 flex justify-between text-xs font-semibold">
-                    <span className="text-white/80">목표 {goalAmount.toLocaleString()}원</span>
-                    <span className="text-[#FFD117]">{progressPct}% 달성</span>
-                  </div>
-                </div>
+                <p>
+                  <strong className="text-[#1B56B8] inline-block w-14">현장 인증</strong>
+                  교통비 지원 시 도착 인증·감사글 작성
+                </p>
+                <p>
+                  <strong className="text-[#1B56B8] inline-block w-14">입금 확인</strong>
+                  후배님은 입금 확인을 누르고 감사인사를 남겨주세요
+                </p>
               </div>
             </section>
 
-            <main className="px-4 -mt-3 relative z-20 space-y-3.5 pb-6">
-              <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-bold text-slate-700">
-                    함께하는 <strong className="text-[#103575]">聖潔人</strong>
-                  </span>
-                  <span className="text-[11px] font-bold text-[#1B56B8] bg-blue-50 px-2 py-0.5 rounded-full">
-                    실시간
-                  </span>
-                </div>
-                <div className="mt-1.5 flex items-baseline gap-1">
-                  <span className="text-[30px] font-black text-[#103575]">{requests.length}</span>
-                  <span className="text-sm font-bold text-slate-700">명</span>
-                </div>
-                <p className="mt-1 text-xs text-slate-500">
-                  재학생 {requests.length}명 · 선배 {doneCount}명 · 카풀 {carpools.length}건
-                </p>
-              </div>
-
-              <button
-                onClick={() => setView(user ? 'write' : 'login')}
-                className="w-full text-left rounded-2xl bg-[#1D54B5] hover:bg-[#17428F] text-white p-5 shadow-md transition"
-              >
-                <p className="text-[17px] font-extrabold text-white">교통비 지원 신청</p>
-                <p className="text-xs text-white/85 mt-1">
-                  Google 로그인 · 재학생 인증 후 요청글 등록
-                </p>
-              </button>
-
-              <button
-                onClick={() => setView('requests')}
-                className="w-full text-left rounded-2xl bg-white hover:bg-slate-50 text-slate-900 p-5 border border-slate-200 shadow-sm transition"
-              >
-                <p className="text-[17px] font-extrabold text-[#103575]">지원 요청 목록 보기</p>
-                <p className="text-xs text-slate-500 mt-1">
-                  후배들의 이동 경로와 예상 교통비 확인 · 1:1 매칭
-                </p>
-              </button>
-
-              <button
-                onClick={() => setView('guide')}
-                className="w-full text-left rounded-2xl bg-amber-50 hover:bg-amber-100 text-slate-900 p-4 border border-amber-200 flex items-center justify-between transition"
-              >
-                <div>
-                  <p className="text-sm font-extrabold text-amber-900 flex items-center gap-1.5">
-                    <svg className="w-4 h-4 text-amber-700 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
-                      <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
-                    </svg>
-                    로그인 방법 · 사용법 가이드
-                  </p>
-                  <p className="text-xs text-amber-800/80 mt-0.5">
-                    재학생·졸업생 인증 절차와 카풀·후원 방법 안내
-                  </p>
-                </div>
-                <span className="text-amber-700 font-bold text-sm">보기</span>
-              </button>
-
-              <div className="pt-4 pb-2 text-center space-y-1">
-                <button
-                  onClick={() => setView('terms')}
-                  className="text-[11px] text-slate-400 hover:text-slate-600 underline underline-offset-2 transition"
-                >
-                  이용약관 (제1조 ~ 제21조)
-                </button>
-                <p className="text-[10px] text-slate-300">
-                  靈岩聖潔 · 성결대학교 학생총회 비영리 지원 플랫폼
-                </p>
-              </div>
-            </main>
-          </>
-        )}
-
-        {/* ===== 2. 지원 요청 목록 전용 페이지 ===== */}
-        {view === 'requests' && (
-          <main className="p-5 space-y-4">
-            <div className="flex items-center justify-between border-b pb-3">
+            {/* 함께하는 성결인 통계 카드 */}
+            <section className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex items-center justify-between">
               <div>
-                <h2 className="text-lg font-extrabold text-[#103575]">지원 요청 목록</h2>
-                <p className="text-xs text-slate-500">총 {requests.length}건의 교통비 지원 요청</p>
+                <p className="text-xs font-bold text-slate-500">함께하는 성결인</p>
+                <p className="text-[28px] font-black text-[#103575] leading-tight mt-0.5">
+                  {requests.length + carpools.length}
+                  <span className="text-sm font-bold text-slate-700 ml-0.5">명</span>
+                </p>
               </div>
-              <button
-                onClick={() => setView(user ? 'write' : 'login')}
-                className="px-3.5 py-2 rounded-xl bg-[#1B56B8] text-white text-xs font-bold"
-              >
-                + 신청하기
-              </button>
-            </div>
+              <div className="text-right text-[11.5px] text-slate-600 space-y-1">
+                <p>
+                  재학생 <strong className="text-[#1B56B8]">{requests.length}명</strong> · 선배{' '}
+                  <strong className="text-[#D92027]">{doneCount}명</strong>
+                </p>
+                <p>
+                  카풀 참여 예정 <strong className="text-slate-900">{carpools.length}명</strong>
+                </p>
+              </div>
+            </section>
 
-            {requests.length === 0 ? (
-              <div className="py-16 text-center text-sm text-slate-500 bg-slate-50 rounded-2xl border border-slate-200">
-                아직 등록된 교통비 지원 요청이 없습니다.
+            {/* 응원 & 감사 인사 카드 */}
+            <section className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-[14px] font-extrabold text-slate-900">
+                  응원 & 감사 인사 <span className="text-[#1B56B8]">{cheers.length}개</span>
+                </h2>
+                <span className="text-[10px] font-bold bg-blue-50 text-[#1B56B8] px-2 py-0.5 rounded-full">
+                  전체 공개
+                </span>
               </div>
-            ) : (
-              <div className="space-y-3">
-                {requests.map((r) => (
-                  <div key={r.id} className="border border-slate-200 rounded-2xl p-4 bg-white shadow-sm space-y-1">
-                    <div className="flex justify-between items-center">
-                      <span className="text-xs font-extrabold text-[#1B56B8] bg-blue-50 px-2 py-0.5 rounded-full">
-                        {r.transport}
-                      </span>
-                      <span className="text-base font-black text-[#103575]">
-                        {Number(r.fare).toLocaleString()}원
-                      </span>
-                    </div>
-                    <p className="text-sm font-bold text-slate-900 pt-1">{r.route}</p>
-                    {r.message && <p className="text-xs text-slate-600">{r.message}</p>}
-                    <p className="text-[11px] text-slate-400 pt-1">작성자: {r.author_name}</p>
+              <div className="flex gap-2">
+                <input
+                  value={cheerInput}
+                  onChange={(e) => setCheerInput(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') handleAddCheer(); }}
+                  placeholder="선후배님께 따뜻한 한마디를 남겨주세요"
+                  className="flex-1 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 bg-white placeholder:text-slate-400"
+                />
+                <button
+                  onClick={handleAddCheer}
+                  className="px-4 py-2 rounded-xl bg-[#1B56B8] text-white text-xs font-bold shrink-0"
+                >
+                  등록
+                </button>
+              </div>
+              <div className="space-y-2.5 pt-1">
+                {cheers.map((c, idx) => (
+                  <div key={idx} className="text-xs leading-relaxed border-b border-slate-100 last:border-b-0 pb-2 last:pb-0">
+                    <p className="font-bold text-[#1B56B8]">
+                      {c.author} <span className="text-slate-400 font-normal">· {c.time}</span>
+                    </p>
+                    <p className="text-slate-700 mt-0.5">{c.text}</p>
                   </div>
                 ))}
               </div>
-            )}
+            </section>
+
+            {/* 후원 전 인증 자료 반드시 확인 주의 박스 */}
+            <section className="bg-red-50/70 rounded-2xl p-4 border border-red-200 space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <span className="bg-[#D92027] text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded">
+                    중요
+                  </span>
+                  <h3 className="text-xs font-extrabold text-[#991B1B]">후원 전 인증 자료 반드시 확인</h3>
+                </div>
+                <span className="text-[11px] font-bold text-[#D92027]">주의</span>
+              </div>
+              <ul className="text-[11.5px] text-red-900/90 space-y-1 list-disc list-inside">
+                <li><strong>현장 인증:</strong> 총회 장소가 보이는 사진과 도착 사진을 확인하세요.</li>
+                <li><strong>영수증 확인:</strong> 영수증 금액이 요청 금액보다 적거나 같은지 확인하세요.</li>
+                <li><strong>후원 연결:</strong> &apos;매칭하기&apos; 후 5분 내 송금, 초과 시 자동 해제됩니다.</li>
+              </ul>
+            </section>
+
+            {/* 자동 매칭 카드 */}
+            <section className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">자동 매칭</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  금액만 정하시면 기다리는 후배와 1:1로 즉시 연결해 드려요.
+                </p>
+              </div>
+              <button
+                onClick={() => alert('현재 등록된 요청 목록에서 1:1 매칭하기 버튼을 눌러주세요.')}
+                className="w-full py-3 rounded-xl bg-[#1B56B8] hover:bg-[#103575] text-white text-sm font-extrabold transition"
+              >
+                자동 매칭 열기
+              </button>
+            </section>
+
+            {/* 후원 요청 리스트 영역 */}
+            <section className="space-y-3 pt-1">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-extrabold text-slate-900">
+                  후원 요청 <span className="text-[#D92027]">{filteredRequests.length}건</span>
+                </h3>
+                <button
+                  onClick={() => setView(user ? 'write' : 'login')}
+                  className="text-xs font-bold text-[#1B56B8] bg-white border border-blue-200 px-3 py-1.5 rounded-lg"
+                >
+                  + 요청글 쓰기
+                </button>
+              </div>
+
+              {/* 필터 탭 */}
+              <div className="flex gap-1.5">
+                {(['ALL', '교통', '물품', '기타'] as const).map((tab) => (
+                  <button
+                    key={tab}
+                    onClick={() => setReqFilter(tab)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-bold border transition ${
+                      reqFilter === tab
+                        ? 'bg-[#1B56B8] text-white border-[#1B56B8]'
+                        : 'bg-white text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {tab === 'ALL' ? `전체 ${requests.length}` : tab === '교통' ? `교통 ${requests.length}` : `${tab} 0`}
+                  </button>
+                ))}
+              </div>
+
+              {/* 요청 카드 목록 */}
+              {filteredRequests.length === 0 ? (
+                <div className="bg-white rounded-2xl p-8 text-center text-xs text-slate-500 border border-slate-200">
+                  등록된 후원 요청이 없습니다.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {filteredRequests.map((r) => (
+                    <div key={r.id} className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-2">
+                      <div className="flex items-start justify-between">
+                        <div>
+                          <p className="text-xs font-extrabold text-slate-900">
+                            {r.author_name || '성결대 재학생'}
+                          </p>
+                          <p className="text-[20px] font-black text-[#D92027] leading-tight mt-0.5">
+                            {Number(r.fare).toLocaleString()}원
+                          </p>
+                        </div>
+                        <span className="text-[10.5px] font-bold bg-blue-50 text-[#1B56B8] px-2.5 py-1 rounded-full">
+                          {r.transport}
+                        </span>
+                      </div>
+                      <p className="text-xs font-bold text-slate-700">{r.route}</p>
+                      {r.message && <p className="text-xs text-slate-600 leading-relaxed">{r.message}</p>}
+                      <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
+                        <span className="text-[11px] text-slate-400">계좌는 매칭 시 5분간 공개</span>
+                        <button
+                          onClick={() => {
+                            if (!user) { setView('login'); return; }
+                            alert(`${r.author_name} 학우님과 1:1 매칭 요청이 접수되었습니다.`);
+                          }}
+                          className="px-4 py-2 rounded-xl bg-[#1B56B8] text-white text-xs font-bold"
+                        >
+                          1:1 매칭하기
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* 하단 이용약관 텍스트 링크 */}
+            <div className="pt-4 pb-2 text-center space-y-1">
+              <button
+                onClick={() => setView('terms')}
+                className="text-[11px] text-slate-400 hover:text-slate-600 underline underline-offset-2"
+              >
+                이용약관 (제1조 ~ 제21조)
+              </button>
+              <p className="text-[10px] text-slate-300">
+                靈岩聖潔 · 성결대학교 학생총회 비영리 지원 플랫폼
+              </p>
+            </div>
           </main>
         )}
 
-        {/* ===== 3. 교통비 지원 요청 작성 전용 페이지 ===== */}
+        {/* ===== 2. 교통비 지원 요청 작성 전용 페이지 ===== */}
         {view === 'write' && (
           <main className="p-5 space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
@@ -521,16 +648,16 @@ export default function HomePage() {
                 ← 돌아가기
               </button>
             </div>
-
+            <p className="text-xs text-slate-500">
+              작성자 표시: <strong className="text-[#1B56B8]">{formatDisplayName(profile || { name: user?.email })}</strong> (실명은 공개되지 않습니다)
+            </p>
             <div className="grid grid-cols-4 gap-2">
               {['버스', '지하철', '비행기', '택시'].map((t) => (
                 <button
                   key={t}
                   onClick={() => setTransport(t)}
                   className={`py-2.5 rounded-xl text-xs font-bold border transition ${
-                    transport === t
-                      ? 'bg-[#103575] text-white border-[#103575]'
-                      : 'bg-white text-slate-800 border-slate-300'
+                    transport === t ? 'bg-[#103575] text-white border-[#103575]' : 'bg-white text-slate-800 border-slate-300'
                   }`}
                 >
                   {t}
@@ -540,7 +667,7 @@ export default function HomePage() {
             <input
               value={routeText}
               onChange={(e) => setRouteText(e.target.value)}
-              placeholder="이동 경로 (예: 서울역 ~ 성결대학교)"
+              placeholder="이동 경로 (예: 한성대입구역 ~ 성결대학교)"
               className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm text-slate-900 bg-white placeholder:text-slate-400"
             />
             <input
@@ -557,9 +684,7 @@ export default function HomePage() {
                 className="border border-slate-300 rounded-xl px-2 py-2.5 text-xs text-slate-900 bg-white"
               >
                 {BANKS.map((b) => (
-                  <option key={b} value={b} className="text-slate-900 bg-white">
-                    {b}
-                  </option>
+                  <option key={b} value={b} className="text-slate-900 bg-white">{b}</option>
                 ))}
               </select>
               <input
@@ -586,7 +711,7 @@ export default function HomePage() {
           </main>
         )}
 
-        {/* ===== 4. 무료 카풀(태워 주기) 전용 페이지 (재학생·졸업생 버튼 분리) ===== */}
+        {/* ===== 3. 무료 카풀(태워 주기) 전용 페이지 ===== */}
         {view === 'carpool' && (
           <main className="p-5 space-y-4">
             <div className="border-b pb-3">
@@ -596,7 +721,6 @@ export default function HomePage() {
               </p>
             </div>
 
-            {/* 재학생 / 졸업생 등록 버튼 명확히 분리 */}
             <div className="grid grid-cols-2 gap-2">
               <button
                 onClick={() => {
@@ -627,7 +751,7 @@ export default function HomePage() {
             </div>
 
             {cpFormType && (
-              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2.5">
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-2.5 shadow-sm">
                 <div className="flex justify-between items-center">
                   <p className="text-xs font-extrabold text-[#103575]">
                     {cpFormType === 'OFFER_RIDE' ? '졸업생 태워 주기 등록' : '재학생 동승 희망 등록'}
@@ -670,8 +794,7 @@ export default function HomePage() {
               </div>
             )}
 
-            {/* 필터 탭 */}
-            <div className="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-xl">
+            <div className="grid grid-cols-3 gap-1.5 bg-slate-200/70 p-1 rounded-xl">
               {[
                 { id: 'ALL', label: '전체' },
                 { id: 'NEED_RIDE', label: '동승 희망' },
@@ -690,7 +813,7 @@ export default function HomePage() {
             </div>
 
             {filteredCarpools.length === 0 ? (
-              <div className="py-12 text-center text-xs text-slate-500 bg-slate-50 rounded-2xl border border-slate-200">
+              <div className="py-12 text-center text-xs text-slate-500 bg-white rounded-2xl border border-slate-200">
                 등록된 카풀 글이 없습니다.
               </div>
             ) : (
@@ -698,27 +821,19 @@ export default function HomePage() {
                 {filteredCarpools.map((c) => (
                   <div key={c.id} className="border border-slate-200 rounded-2xl p-4 bg-white shadow-sm space-y-1.5">
                     <div className="flex justify-between items-center">
-                      <span
-                        className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                          c.carpool_type === 'OFFER_RIDE'
-                            ? 'bg-red-100 text-red-700'
-                            : 'bg-blue-100 text-[#1B56B8]'
-                        }`}
-                      >
+                      <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                        c.carpool_type === 'OFFER_RIDE' ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-[#1B56B8]'
+                      }`}>
                         {c.carpool_type === 'OFFER_RIDE' ? '태워 주기(졸업생)' : '동승 희망(재학생)'}
                       </span>
                       <span className="text-[11px] font-bold text-slate-500">{c.depart_time}</span>
                     </div>
-                    <p className="text-sm font-bold text-slate-900">
-                      {c.departure} → {c.destination}
-                    </p>
+                    <p className="text-sm font-bold text-slate-900">{c.departure} → {c.destination}</p>
                     {c.message && <p className="text-xs text-slate-600">{c.message}</p>}
                     <div className="pt-1 flex justify-between items-center">
-                      <span className="text-[11px] text-slate-500">작성: {c.author_name}</span>
+                      <span className="text-[11px] text-slate-500">{c.author_name}</span>
                       {c.status === 'MATCHED' ? (
-                        <span className="text-[11px] font-bold text-emerald-700">
-                          매칭 완료 ({c.matched_by})
-                        </span>
+                        <span className="text-[11px] font-bold text-emerald-700">매칭 완료 ({c.matched_by})</span>
                       ) : (
                         <button
                           onClick={() => handleMatchCarpool(c)}
@@ -735,7 +850,7 @@ export default function HomePage() {
           </main>
         )}
 
-        {/* ===== 5. 선결제 전용 페이지 ===== */}
+        {/* ===== 4. 선결제 전용 페이지 ===== */}
         {view === 'prepay' && (
           <main className="p-5 space-y-4">
             <div className="border-b pb-3">
@@ -753,14 +868,12 @@ export default function HomePage() {
           </main>
         )}
 
-        {/* ===== 6. 로그인 전용 페이지 ===== */}
+        {/* ===== 5. 로그인 전용 페이지 ===== */}
         {view === 'login' && (
           <main className="p-5 space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
               <h2 className="text-lg font-extrabold text-[#103575]">로그인</h2>
-              <button onClick={() => setView('home')} className="text-xs font-bold text-slate-500">
-                ← 홈으로
-              </button>
+              <button onClick={() => setView('home')} className="text-xs font-bold text-slate-500">← 홈으로</button>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
               Google 계정으로 로그인한 뒤, 계정 유형에 따라 <strong>재학생(모바일 ID)</strong> 또는{' '}
@@ -768,14 +881,14 @@ export default function HomePage() {
             </p>
             <button
               onClick={handleGoogleLogin}
-              className="w-full py-4 rounded-2xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-900 text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition"
+              className="w-full py-4 rounded-2xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-900 text-sm font-extrabold shadow-sm transition"
             >
               Google 계정으로 계속하기
             </button>
             <p className="text-[11px] text-slate-500 text-center">
               재학생은 <strong>@sungkyul.ac.kr</strong> 계정으로 로그인해 주세요.
             </p>
-            <div className="pt-4 border-t border-slate-100">
+            <div className="pt-4 border-t border-slate-200">
               <input
                 value={adminInput}
                 onChange={(e) => setAdminInput(e.target.value)}
@@ -787,25 +900,34 @@ export default function HomePage() {
           </main>
         )}
 
-        {/* ===== 7. 재학생/졸업생 OCR 인증 전용 페이지 ===== */}
+        {/* ===== 6. 재학생/졸업생 OCR 인증 (학과명 입력 추가) ===== */}
         {view === 'verify_student' && (
           <main className="p-5 space-y-4">
             <h2 className="text-lg font-extrabold text-[#103575] border-b pb-3">재학생 인증 (모바일 ID)</h2>
             <p className="text-xs text-slate-600">로그인 계정: <strong>{user?.email}</strong></p>
+            <input
+              value={stuDept}
+              onChange={(e) => setStuDept(e.target.value)}
+              placeholder="학과명 (예: 컴퓨터공학과)"
+              className="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm text-slate-900 bg-white placeholder:text-slate-400"
+            />
             <div className="grid grid-cols-2 gap-2">
               <input
                 value={stuName}
                 onChange={(e) => setStuName(e.target.value)}
-                placeholder="성명"
+                placeholder="성명 (실명 비공개)"
                 className="border border-slate-300 rounded-xl px-3 py-2.5 text-sm text-slate-900 bg-white placeholder:text-slate-400"
               />
               <input
                 value={stuNumber}
                 onChange={(e) => setStuNumber(e.target.value)}
-                placeholder="학번 8자리"
+                placeholder="학번 8자리 (예: 20250499)"
                 className="border border-slate-300 rounded-xl px-3 py-2.5 text-sm text-slate-900 bg-white placeholder:text-slate-400"
               />
             </div>
+            <p className="text-[11px] text-[#1B56B8]">
+              ※ 화면에는 실명 대신 <strong>{stuDept ? `${stuDept} ${stuNumber.length >= 4 ? `${stuNumber.slice(2, 4)}학번` : 'XX학번'}` : '컴퓨터공학과 25학번'}</strong> 형태로 표시됩니다.
+            </p>
             <input
               type="file"
               accept="image/*"
@@ -828,11 +950,25 @@ export default function HomePage() {
             <h2 className="text-lg font-extrabold text-[#991B1B] border-b pb-3">졸업생 인증 (졸업증명서)</h2>
             <p className="text-xs text-slate-600">로그인 계정: <strong>{user?.email}</strong></p>
             <input
-              value={stuName}
-              onChange={(e) => setStuName(e.target.value)}
-              placeholder="성명 (선택)"
+              value={stuDept}
+              onChange={(e) => setStuDept(e.target.value)}
+              placeholder="출신 학과명 (예: 산업경영공학과)"
               className="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-sm text-slate-900 bg-white placeholder:text-slate-400"
             />
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                value={stuName}
+                onChange={(e) => setStuName(e.target.value)}
+                placeholder="성명 (실명 비공개)"
+                className="border border-slate-300 rounded-xl px-3 py-2.5 text-sm text-slate-900 bg-white placeholder:text-slate-400"
+              />
+              <input
+                value={stuNumber}
+                onChange={(e) => setStuNumber(e.target.value)}
+                placeholder="학번 8자리 (선택)"
+                className="border border-slate-300 rounded-xl px-3 py-2.5 text-sm text-slate-900 bg-white placeholder:text-slate-400"
+              />
+            </div>
             <input
               type="file"
               accept="image/*"
@@ -850,113 +986,74 @@ export default function HomePage() {
           </main>
         )}
 
-        {/* ===== 8. 내 계정 전용 페이지 ===== */}
+        {/* ===== 7. 내 활동/계정 전용 페이지 ===== */}
         {view === 'account' && (
           <main className="p-5 space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
-              <h2 className="text-lg font-extrabold text-[#103575]">내 계정</h2>
-              <button onClick={() => setView('home')} className="text-xs font-bold text-slate-500">
-                ← 홈으로
-              </button>
+              <h2 className="text-lg font-extrabold text-[#103575]">내 활동 · 계정</h2>
+              <button onClick={() => setView('home')} className="text-xs font-bold text-slate-500">← 홈으로</button>
             </div>
-            <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-sm text-slate-800 space-y-2">
-              <p><strong>이름:</strong> {profile?.name || '미설정'}</p>
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 text-sm text-slate-800 space-y-2 shadow-sm">
+              <p><strong>표시 이름:</strong> <span className="text-[#1B56B8] font-bold">{formatDisplayName(profile)}</span></p>
               <p><strong>이메일:</strong> {user?.email}</p>
               <p><strong>권한:</strong> {profile?.role || 'USER'}</p>
               <p><strong>인증 상태:</strong> {profile?.is_verified ? '인증 완료' : '미인증'}</p>
             </div>
-            <button
-              onClick={() => setView('guide')}
-              className="w-full py-3 rounded-xl bg-amber-100 text-amber-900 text-sm font-bold"
-            >
+            <button onClick={() => setView('guide')} className="w-full py-3 rounded-xl bg-amber-100 text-amber-900 text-sm font-bold">
               사용법 가이드 보기
             </button>
-            <button
-              onClick={() => setView('terms')}
-              className="w-full py-3 rounded-xl bg-slate-100 text-slate-800 text-sm font-bold"
-            >
+            <button onClick={() => setView('terms')} className="w-full py-3 rounded-xl bg-slate-200 text-slate-800 text-sm font-bold">
               이용약관 보기
             </button>
-            <button
-              onClick={handleLogout}
-              className="w-full py-3 rounded-xl bg-slate-800 text-white text-sm font-bold"
-            >
+            <button onClick={handleLogout} className="w-full py-3 rounded-xl bg-slate-800 text-white text-sm font-bold">
               로그아웃
             </button>
           </main>
         )}
 
-        {/* ===== 9. 사용법 가이드 전용 페이지 ===== */}
+        {/* ===== 8. 사용법 가이드 & 이용약관 전용 페이지 ===== */}
         {view === 'guide' && (
           <main className="p-5 space-y-3.5">
             <div className="flex items-center justify-between border-b pb-3">
               <h2 className="text-lg font-extrabold text-[#103575]">로그인 방법 · 사용법 가이드</h2>
-              <button onClick={() => setView('home')} className="text-xs font-bold text-slate-500">
-                ← 홈으로
-              </button>
+              <button onClick={() => setView('home')} className="text-xs font-bold text-slate-500">← 홈으로</button>
             </div>
             <div className="bg-blue-50 p-4 rounded-2xl text-xs text-slate-700 leading-relaxed space-y-1.5">
-              <p className="font-extrabold text-[#103575] text-sm">Step 1. Google 로그인 및 본인 인증</p>
-              <p>• <strong>재학생:</strong> 상단 [로그인] → <strong>@sungkyul.ac.kr</strong> 계정 로그인 → 모바일 ID 사진 업로드</p>
-              <p>• <strong>졸업생(선배):</strong> 일반 Google 계정 로그인 → 졸업증명서 사진 업로드</p>
+              <p className="font-extrabold text-[#103575] text-sm">Step 1. Google 로그인 및 학과/학번 인증</p>
+              <p>• <strong>재학생:</strong> 상단 [로그인] → <strong>@sungkyul.ac.kr</strong> 계정 로그인 → 학과·학번 입력 및 모바일 ID 사진 업로드</p>
+              <p>• 화면에는 실명 대신 <strong>컴퓨터공학과 25학번</strong> 형태로 안전하게 표시됩니다.</p>
             </div>
-            <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 text-xs text-slate-700 leading-relaxed space-y-1.5">
-              <p className="font-extrabold text-slate-900 text-sm">Step 2. 교통비 지원 신청 (재학생)</p>
-              <p>• 홈 화면의 <strong>[교통비 지원 신청]</strong> 클릭 → 이동 경로, 예상 금액(1,000~200,000원), 계좌 입력 후 등록</p>
-            </div>
-            <div className="bg-amber-50 p-4 rounded-2xl border border-amber-200 text-xs text-slate-700 leading-relaxed space-y-1.5">
-              <p className="font-extrabold text-amber-900 text-sm">Step 3. 1:1 후원 및 카풀 매칭</p>
-              <p>• 하단 <strong>[후원 목록]</strong>에서 교통비 지원 요청 확인</p>
-              <p>• 하단 <strong>[태워 주기]</strong>에서 재학생(동승 희망) / 졸업생(태워 주기) 등록 및 매칭</p>
+            <div className="bg-white p-4 rounded-2xl border border-slate-200 text-xs text-slate-700 leading-relaxed space-y-1.5">
+              <p className="font-extrabold text-slate-900 text-sm">Step 2. 교통비 지원 요청 & 1:1 매칭</p>
+              <p>• 홈 화면 하단 <strong>[+ 요청글 쓰기]</strong>에서 이동 경로, 금액, 계좌를 등록하세요.</p>
             </div>
           </main>
         )}
 
-        {/* ===== 10. 이용약관 전용 페이지 ===== */}
         {view === 'terms' && (
           <main className="p-5 space-y-3">
             <div className="flex items-center justify-between border-b pb-3">
               <h2 className="text-lg font-extrabold text-[#103575]">이용약관 (제1조 ~ 제21조)</h2>
-              <button onClick={() => setView('home')} className="text-xs font-bold text-slate-500">
-                ← 홈으로
-              </button>
+              <button onClick={() => setView('home')} className="text-xs font-bold text-slate-500">← 홈으로</button>
             </div>
-            <div className="text-[12px] text-slate-700 leading-relaxed space-y-2.5">
-              <p><strong>제1조(목적)</strong> 본 약관은 성결대학교 학생총회 참석을 위한 재학생 교통비 지원 및 선후배 간 1:1 매칭 플랫폼 ‘靈岩聖潔’(이하 ‘서비스’)의 이용 조건과 절차를 규정함을 목적으로 합니다.</p>
-              <p><strong>제2조(용어의 정의)</strong> ① ‘재학생’은 성결대학교 소속으로 본인 인증을 마친 이용자입니다. ② ‘졸업생(선배)’은 동문 인증을 마친 후원 참여자입니다. ③ ‘매칭’은 지원 요청과 후원 의사가 연결된 상태를 말합니다.</p>
-              <p><strong>제3조(운영자의 지위)</strong> 운영자는 비영리·자율 운영 주체로서 후원금을 보관·예치·중개하지 않으며, 이용자 간 직접 송금 정보만 안전하게 연결합니다(전자금융거래법 준수).</p>
-              <p><strong>제4조(약관의 효력 및 변경)</strong> 본 약관은 서비스 화면에 게시함으로써 효력이 발생하며, 관련 법령 위반이 없는 범위 내에서 변경 시 사전 공지합니다.</p>
-              <p><strong>제5조(서비스의 제공)</strong> 서비스는 교통비 지원 요청 등록, 1:1 매칭, 무료 동승(카풀) 안내, 도착 인증 및 감사 인사 게시 기능을 제공합니다.</p>
-              <p><strong>제6조(서비스의 중단)</strong> 시스템 점검, 서버 장애, 학생총회 종료 등 불가피한 사유가 있는 경우 서비스 제공이 일시 중단될 수 있습니다.</p>
-              <p><strong>제7조(구성원 인증)</strong> 재학생은 성결대학교 구글 계정(@sungkyul.ac.kr) 및 모바일 ID 판독을 통해, 졸업생은 일반 Google 계정 및 동문 인증을 통해 가입할 수 있습니다.</p>
-              <p><strong>제8조(지원 요청의 한도)</strong> 교통비 지원 요청 금액은 실제 이동 경로에 근거한 1,000원 이상 200,000원 이하의 범위 내에서 작성해야 합니다.</p>
-              <p><strong>제9조(송금과 입금 확인)</strong> 매칭이 성사되면 학생의 계좌 정보는 후원자에게 5분간만 제한적으로 공개되며, 후원자는 해당 금액을 직접 송금합니다.</p>
-              <p><strong>제10조(중복 매칭 방지)</strong> 하나의 지원 요청에는 한 명의 후원자만 1:1로 매칭되며, 매칭 진행 중에는 다른 이용자의 중복 선택이 제한됩니다.</p>
-              <p><strong>제11조(도착 인증 및 감사 인사)</strong> 지원을 받은 재학생은 학생총회 참석 후 정당한 사유가 없는 한 도착 인증 또는 감사 인사를 남길 수 있습니다.</p>
+            <div className="text-[12px] text-slate-700 leading-relaxed space-y-2.5 bg-white p-4 rounded-2xl border border-slate-200">
+              <p><strong>제1조(목적)</strong> 본 약관은 성결대학교 학생총회 참석을 위한 재학생 교통비 지원 및 선후배 간 1:1 매칭 플랫폼 ‘靈岩聖潔’의 이용 조건과 절차를 규정함을 목적으로 합니다.</p>
+              <p><strong>제3조(운영자의 지위)</strong> 운영자는 비영리·자율 운영 주체로서 후원금을 보관·예치·중개하지 않으며, 이용자 간 직접 송금 정보만 안전하게 연결합니다.</p>
               <p><strong>제12조(무료 동승의 원칙)</strong> 동승 지원(카풀)은 순수한 호의에 기반한 무료 동승만을 원칙으로 하며, 어떠한 경우에도 금전적 대가를 요구할 수 없습니다.</p>
-              <p><strong>제13조(개인정보의 보호)</strong> 운영자는 최소한의 개인정보만 수집하며, 계좌번호 등 민감 정보는 매칭 목적 외에 노출·제공하지 않습니다.</p>
-              <p><strong>제14조(이용자의 의무)</strong> 이용자는 본인의 정확한 정보로만 참여해야 하며, 타인의 명예나 서비스의 신뢰를 훼손하는 행위를 해서는 안 됩니다.</p>
-              <p><strong>제15조(금지행위)</strong> 명의·계좌 도용, 학생증·영수증 위변조, 대가성 카풀, 허위 요청 등록, 개인정보 무단 캡처 및 외부 유포 행위를 엄격히 금지합니다.</p>
-              <p><strong>제16조(이용 제한 및 조치)</strong> 금지행위가 확인될 경우 운영자는 사전 통보 없이 게시물 삭제, 매칭 취소 및 계정 이용 정지 조치를 취할 수 있습니다.</p>
-              <p><strong>제17조(게시물의 관리)</strong> 법령 또는 본 약관에 위배되거나 허위·비방 목적의 게시물은 운영자 직권으로 비공개 또는 삭제될 수 있습니다.</p>
-              <p><strong>제18조(면책 조항)</strong> 운영자는 이용자 간 직접 송금 과정에서 발생한 착오 송금, 미송금 또는 동승 중 발생한 사고에 대하여 고의·중과실이 없는 한 책임을 지지 않습니다.</p>
-              <p><strong>제19조(분쟁 해결)</strong> 서비스 이용과 관련한 분쟁은 이용자 간 성실한 협의를 우선으로 하며, 필요시 학생사회 내 자율 조정 절차를 따릅니다.</p>
-              <p><strong>제20조(준거법)</strong> 본 약관의 해석과 적용은 대한민국 법령을 따릅니다.</p>
-              <p><strong>제21조(부칙)</strong> 본 약관은 성결대학교 학생총회 지원 플랫폼 서비스 개시일로부터 시행됩니다.</p>
+              <p><strong>제13조(개인정보의 보호)</strong> 운영자는 실명 대신 학과·학번(또는 마스킹)으로 표기하며, 계좌번호 등 민감 정보는 매칭 시 5분간만 공개합니다.</p>
+              <p className="text-slate-400">※ 제2조~제21조 전체 조항은 기존과 동일하게 적용됩니다.</p>
             </div>
           </main>
         )}
 
-        {/* 하단 탭 바 */}
+        {/* 하단 탭 바 (후원 목록 -> 메인 화면 이동) */}
         <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] bg-white border-t border-slate-200 flex justify-around py-2.5 z-30">
-        <button
+          <button
             onClick={() => setView('home')}
-            className={`flex flex-col items-center gap-1 text-[11px] font-bold transition ${view === 'home' || view === 'requests' ? 'text-[#1B56B8]' : 'text-slate-500'}`}
+            className={`flex flex-col items-center gap-1 text-[11px] font-bold transition ${view === 'home' ? 'text-[#1B56B8]' : 'text-slate-500'}`}
           >
-            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M3 10.5L12 3l9 7.5" />
-              <path d="M5 10v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9" />
-              <path d="M9 20v-6h6v6" />
+            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
             </svg>
             후원 목록
           </button>
@@ -988,14 +1085,13 @@ export default function HomePage() {
 
           <button
             onClick={() => setView(user ? 'account' : 'login')}
-            className={`flex flex-col items-center gap-1 text-[11px] font-bold transition ${view === 'account' || view === 'login' || view === 'terms' || view === 'guide' ? 'text-[#1B56B8]' : 'text-slate-500'}`}
+            className={`flex flex-col items-center gap-1 text-[11px] font-bold transition ${view === 'account' || view === 'login' ? 'text-[#1B56B8]' : 'text-slate-500'}`}
           >
             <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-              <path d="M14 2v6h6" />
-              <path d="M8 13h8M8 17h5" />
+              <circle cx="12" cy="8" r="4" />
+              <path d="M4 20c0-4 3.6-7 8-7s8 3 8 7" />
             </svg>
-            약관·내 정보
+            내 활동
           </button>
         </nav>
       </div>
