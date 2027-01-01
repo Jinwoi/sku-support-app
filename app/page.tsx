@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import Tesseract from 'tesseract.js';
+import PhotoGuideView from './components/PhotoGuideView';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -28,7 +29,9 @@ type PageView =
   | 'verify_alumni'
   | 'account'
   | 'guide'
-  | 'terms';
+  | 'photo_guide'
+  | 'terms'
+  | 'privacy';
 
 /**
  * 이름 가운데 글자 마스킹 (예: 이진우 -> 이ㅇ우)
@@ -89,7 +92,7 @@ export default function HomePage() {
   // 로그인 / 관리자 코드 입력
   const [adminInput, setAdminInput] = useState('');
 
-  // OCR 인증 상태 (학과명 추가)
+  // OCR 인증 상태
   const [stuName, setStuName] = useState('');
   const [stuDept, setStuDept] = useState('');
   const [stuNumber, setStuNumber] = useState('');
@@ -420,7 +423,7 @@ export default function HomePage() {
   return (
     <div className="min-h-screen bg-[#eef2f8] text-slate-900 flex justify-center">
       <div className="w-full max-w-[460px] bg-[#f4f7fc] min-h-screen shadow-xl relative pb-24">
-        {/* 상단 블루 헤더 (기존 로고 유지) */}
+        {/* 상단 블루 헤더 */}
         <header className="sticky top-0 z-30 bg-[#1B4EA3] text-white px-4 py-3 flex items-center justify-between shadow-sm">
           <button onClick={() => setView('home')} className="flex items-center gap-2 text-left">
             <img
@@ -449,7 +452,6 @@ export default function HomePage() {
         {/* ===== 1. 홈(메인) 페이지 ===== */}
         {view === 'home' && (
           <>
-            {/* 영암성결 + 배경 로고 + 누적 후원금 총합 히어로 배너 */}
             <section className="relative bg-gradient-to-b from-[#17428F] to-[#1D54B5] text-white px-5 pt-7 pb-9 overflow-hidden">
               <img
                 src="/sku-logo.png"
@@ -488,15 +490,22 @@ export default function HomePage() {
               </div>
             </section>
 
-            {/* 카드형 본문 UI */}
             <main className="px-4 -mt-4 relative z-20 space-y-3.5 pb-6">
               {/* 영암성결 학생총회 안내 카드 */}
               <section className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
-                <div className="flex items-center gap-2">
-                  <span className="bg-amber-100 text-amber-800 text-[10px] font-extrabold px-2 py-0.5 rounded">
-                    안내
-                  </span>
-                  <h2 className="text-[14px] font-extrabold text-[#103575]">영암성결 학생총회 안내</h2>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="bg-amber-100 text-amber-800 text-[10px] font-extrabold px-2 py-0.5 rounded">
+                      안내
+                    </span>
+                    <h2 className="text-[14px] font-extrabold text-[#103575]">영암성결 학생총회 안내</h2>
+                  </div>
+                  <button
+                    onClick={() => setView('photo_guide')}
+                    className="text-[11px] font-bold text-[#1B56B8] underline underline-offset-2"
+                  >
+                    사진·영수증 안내
+                  </button>
                 </div>
                 <p className="text-xs text-slate-600 leading-relaxed">
                   학교를 향한 진심으로 모여주신 학우 여러분과 선배님들께 진심으로 감사드립니다.
@@ -584,7 +593,12 @@ export default function HomePage() {
                     </span>
                     <h3 className="text-xs font-extrabold text-[#991B1B]">후원 전 인증 자료 반드시 확인</h3>
                   </div>
-                  <span className="text-[11px] font-bold text-[#D92027]">주의</span>
+                  <button
+                    onClick={() => setView('photo_guide')}
+                    className="text-[11px] font-bold text-[#D92027] underline underline-offset-2"
+                  >
+                    예시 보기
+                  </button>
                 </div>
                 <ul className="text-[11.5px] text-red-900/90 space-y-1 list-disc list-inside">
                   <li><strong>현장 인증:</strong> 총회 장소가 보이는 사진과 도착 사진을 확인하세요.</li>
@@ -593,7 +607,7 @@ export default function HomePage() {
                 </ul>
               </section>
 
-              {/* 자동 매칭 카드 (재학생 차단) */}
+              {/* 자동 매칭 카드 */}
               <section className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
                 <div>
                   <h3 className="text-sm font-extrabold text-slate-900">자동 매칭</h3>
@@ -697,16 +711,25 @@ export default function HomePage() {
                 )}
               </section>
 
-              {/* 하단 이용약관 텍스트 링크 */}
-              <div className="pt-4 pb-2 text-center space-y-1">
-                <button
-                  onClick={() => setView('terms')}
-                  className="text-[11px] text-slate-400 hover:text-slate-600 underline underline-offset-2"
-                >
-                  이용약관 (제1조 ~ 제21조)
-                </button>
-                <p className="text-[10px] text-slate-300">
-                  靈岩聖潔 · 성결대학교 학생총회 비영리 지원 플랫폼
+              {/* 하단 이용약관 & 개인정보 처리방침 링크 */}
+              <div className="pt-4 pb-2 text-center space-y-1.5">
+                <div className="flex items-center justify-center gap-3 text-[11px] text-slate-500">
+                  <button
+                    onClick={() => setView('terms')}
+                    className="hover:text-slate-800 underline underline-offset-2"
+                  >
+                    이용약관
+                  </button>
+                  <span className="text-slate-300">|</span>
+                  <button
+                    onClick={() => setView('privacy')}
+                    className="font-bold text-slate-600 hover:text-[#1B56B8] underline underline-offset-2"
+                  >
+                    개인정보 처리방침
+                  </button>
+                </div>
+                <p className="text-[10px] text-slate-400">
+                  성결대학교 공식 사이트가 아닙니다 · 재학생이 자발적으로 운영합니다.
                 </p>
               </div>
             </main>
@@ -720,9 +743,17 @@ export default function HomePage() {
               <h2 className="text-lg font-extrabold text-[#103575]">교통비 지원 요청 작성</h2>
               <button onClick={() => setView('home')} className="text-xs font-bold text-slate-500">← 돌아가기</button>
             </div>
-            <p className="text-xs text-slate-500">
-              작성자 표시: <strong className="text-[#1B56B8]">{formatDisplayName(profile || { name: user?.email })}</strong> (실명은 공개되지 않습니다)
-            </p>
+            <div className="flex items-center justify-between text-xs">
+              <p className="text-slate-500">
+                작성자 표시: <strong className="text-[#1B56B8]">{formatDisplayName(profile || { name: user?.email })}</strong>
+              </p>
+              <button
+                onClick={() => setView('photo_guide')}
+                className="font-bold text-[#1B56B8] underline underline-offset-2"
+              >
+                영수증·사진 안내
+              </button>
+            </div>
             <div className="grid grid-cols-4 gap-2">
               {['버스', '지하철', '비행기', '택시'].map((t) => (
                 <button
@@ -783,7 +814,7 @@ export default function HomePage() {
           </main>
         )}
 
-        {/* ===== 3. 무료 카풀(태워 주기) 전용 페이지 (권한별 버튼 분리 & 매칭 차단) ===== */}
+        {/* ===== 3. 무료 카풀(태워 주기) 전용 페이지 ===== */}
         {view === 'carpool' && (
           <main className="p-5 space-y-4">
             <div className="border-b pb-3">
@@ -1068,7 +1099,7 @@ export default function HomePage() {
 
         {/* ===== 7. 내 활동/계정 전용 페이지 ===== */}
         {view === 'account' && (
-          <main className="p-5 space-y-4">
+          <main className="p-5 space-y-3">
             <div className="flex items-center justify-between border-b pb-3">
               <h2 className="text-lg font-extrabold text-[#103575]">내 활동 · 계정</h2>
               <button onClick={() => setView('home')} className="text-xs font-bold text-slate-500">← 홈으로</button>
@@ -1079,8 +1110,14 @@ export default function HomePage() {
               <p><strong>권한:</strong> {profile?.role || 'USER'}</p>
               <p><strong>인증 상태:</strong> {profile?.is_verified ? '인증 완료' : '미인증'}</p>
             </div>
+            <button onClick={() => setView('photo_guide')} className="w-full py-3 rounded-xl bg-blue-50 text-[#1B56B8] text-sm font-bold border border-blue-200">
+              영수증·사진 인증 안내
+            </button>
             <button onClick={() => setView('guide')} className="w-full py-3 rounded-xl bg-amber-100 text-amber-900 text-sm font-bold">
               사용법 가이드 보기
+            </button>
+            <button onClick={() => setView('privacy')} className="w-full py-3 rounded-xl bg-white border border-slate-300 text-slate-800 text-sm font-bold">
+              개인정보 처리방침 보기
             </button>
             <button onClick={() => setView('terms')} className="w-full py-3 rounded-xl bg-slate-200 text-slate-800 text-sm font-bold">
               이용약관 보기
@@ -1091,7 +1128,7 @@ export default function HomePage() {
           </main>
         )}
 
-        {/* ===== 8. 사용법 가이드 & 이용약관 전용 페이지 ===== */}
+        {/* ===== 8. 사용법 가이드 & 영수증·사진 안내 ===== */}
         {view === 'guide' && (
           <main className="p-5 space-y-3.5">
             <div className="flex items-center justify-between border-b pb-3">
@@ -1107,9 +1144,174 @@ export default function HomePage() {
               <p className="font-extrabold text-slate-900 text-sm">Step 2. 교통비 지원 요청 & 1:1 매칭</p>
               <p>• 홈 화면 하단 <strong>[+ 요청글 쓰기]</strong>에서 이동 경로, 금액, 계좌를 등록하세요.</p>
             </div>
+            <button
+              onClick={() => setView('photo_guide')}
+              className="w-full py-3 rounded-xl bg-[#1B56B8] text-white text-sm font-bold"
+            >
+              영수증·사진 인증 상세 안내 보기
+            </button>
           </main>
         )}
 
+        {view === 'photo_guide' && (
+          <PhotoGuideView
+            onBack={() => setView('home')}
+            onOpenPrivacy={() => setView('privacy')}
+          />
+        )}
+
+        {/* ===== 9. 개인정보 처리방침 전용 페이지 (제1조~제10조 및 표 전체 포함) ===== */}
+        {view === 'privacy' && (
+          <main className="p-4 space-y-4 pb-10">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <h2 className="text-lg font-extrabold text-[#103575]">개인정보 처리방침</h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">시행일: 2027년 1월 1일</p>
+              </div>
+              <button onClick={() => setView('home')} className="text-xs font-bold text-slate-500">← 홈으로</button>
+            </div>
+
+            <div className="bg-white p-4 rounded-2xl border border-slate-200 text-[12px] text-slate-700 leading-relaxed space-y-4 shadow-sm">
+              <p>
+                ‘성결대학교 학생총회 교통비 지원 플랫폼(靈岩聖潔)’(이하 ‘서비스’)의 운영자는 「개인정보 보호법」 제30조에 따라
+                이용자의 개인정보를 보호하고 이와 관련한 고충을 신속하고 원활하게 처리하기 위하여 다음과 같이 개인정보 처리방침을
+                수립·공개합니다. 본 서비스는 성결대학교의 공식 서비스가 아니며, 재학생이 자발적으로 운영하는 비영리 지원 플랫폼입니다.
+              </p>
+
+              <section className="space-y-1.5">
+                <h3 className="text-[13px] font-extrabold text-[#103575]">제1조(처리 목적)</h3>
+                <p>운영자는 다음 각 호의 목적으로만 개인정보를 처리하며, 목적이 변경되는 경우 사전에 고지하고 「개인정보 보호법」 제18조에 따라 별도의 동의를 받습니다.</p>
+                <ol className="list-decimal list-inside space-y-0.5 text-[11.5px]">
+                  <li>Google 계정을 이용한 로그인, 재학생·졸업생 자격 확인 및 계정 관리</li>
+                  <li>교통비 지원 요청의 게시, 선후배 간 1:1 매칭, 직접 송금 및 입금 확인</li>
+                  <li>무료 카풀(동승 희망·태워 주기) 상대방 매칭 및 연락</li>
+                  <li>선결제 공지, 응원 및 감사 인사 게시 기능의 제공</li>
+                  <li>영수증 재사용, 명의·계좌 도용, 거짓 송금, 위·변조 이미지 등 부정 이용 방지</li>
+                  <li>이용자 문의 답변, 오류 수정 및 정보주체 권리 행사의 처리</li>
+                  <li>인증 사진 미제출, 송금 분쟁, 부정 이용 의심 시 사실 확인 및 연락</li>
+                </ol>
+              </section>
+
+              <section className="space-y-2">
+                <h3 className="text-[13px] font-extrabold text-[#103575]">제2조(처리 항목 및 법적 근거)</h3>
+                <p className="text-[11.5px]">① 운영자가 처리하는 개인정보 항목과 「개인정보 보호법」상 근거는 다음 표와 같습니다. (‘동의’는 제15조 제1항 제1호, ‘정당한 이익’은 제15조 제1항 제6호)</p>
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-[11px] text-left border-collapse">
+                    <thead className="bg-slate-100 text-slate-800">
+                      <tr>
+                        <th className="p-2 border-b border-slate-200 w-24">구분</th>
+                        <th className="p-2 border-b border-slate-200">처리 항목</th>
+                        <th className="p-2 border-b border-slate-200 w-16">법적 근거</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      <tr>
+                        <td className="p-2 font-bold">로그인</td>
+                        <td className="p-2">이메일 주소, Google 계정 식별값 (@sungkyul.ac.kr 학교 메일 및 일반 Google 메일)</td>
+                        <td className="p-2">동의</td>
+                      </tr>
+                      <tr>
+                        <td className="p-2 font-bold">재학생 인증</td>
+                        <td className="p-2">성명, 학번(8자리), 학과명, 모바일 ID 등 학생증 화면/사진(판독 후 미저장)</td>
+                        <td className="p-2">동의</td>
+                      </tr>
+                      <tr>
+                        <td className="p-2 font-bold">졸업생 인증</td>
+                        <td className="p-2">성명(선택), 출신 학과명, 학번(선택), 졸업증명서 사진(판독 후 미저장)</td>
+                        <td className="p-2">동의</td>
+                      </tr>
+                      <tr>
+                        <td className="p-2 font-bold">교통비 지원 요청</td>
+                        <td className="p-2">작성자 표기(학과 XX학번 또는 마스킹 이름), 교통수단, 이동 경로, 예상 금액, 은행명, 계좌번호, 요청 메시지, 결제 영수증, 현장·도착 사진</td>
+                        <td className="p-2">동의</td>
+                      </tr>
+                      <tr>
+                        <td className="p-2 font-bold">무료 카풀</td>
+                        <td className="p-2">작성자 표기, 출발지, 도착지, 희망 시간, 한마디</td>
+                        <td className="p-2">동의</td>
+                      </tr>
+                      <tr>
+                        <td className="p-2 font-bold">응원·감사 인사</td>
+                        <td className="p-2">작성자 표기, 작성 내용, 작성 시각</td>
+                        <td className="p-2">동의</td>
+                      </tr>
+                      <tr>
+                        <td className="p-2 font-bold">부정 이용 방지·관리</td>
+                        <td className="p-2">동의 기록, 요청·매칭·송금 상태 기록, 비정상 접근 기록, 운영진 처리 기록</td>
+                        <td className="p-2">정당한 이익</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p className="text-[11.5px]">② 본 서비스는 이용자의 실명을 다른 이용자에게 공개하지 않으며, 학과명과 학번의 3~4번째 숫자(예: 컴퓨터공학과 25학번) 또는 성명 중간 글자 마스킹(예: 이ㅇ우) 형태로만 표기합니다.</p>
+                <p className="text-[11.5px]">③ 이용자는 개인정보 수집·이용에 대한 동의를 거부할 수 있으나, 거부할 경우 해당 기능(지원 요청, 매칭, 카풀 등)의 이용이 제한됩니다.</p>
+              </section>
+
+              <section className="space-y-2">
+                <h3 className="text-[13px] font-extrabold text-[#103575]">제3조(공개 범위 및 제3자 제공)</h3>
+                <p className="text-[11.5px]">① 운영자는 이용자가 신청·게시한 기능에 따라 다음 범위에서 최소한의 정보를 공개·제공합니다.</p>
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-[11px] text-left border-collapse">
+                    <thead className="bg-slate-100 text-slate-800">
+                      <tr>
+                        <th className="p-2 border-b border-slate-200 w-24">제공받는 자</th>
+                        <th className="p-2 border-b border-slate-200">제공(공개) 항목</th>
+                        <th className="p-2 border-b border-slate-200 w-28">이용 목적 및 기간</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      <tr>
+                        <td className="p-2 font-bold">전체 이용자</td>
+                        <td className="p-2">지원 요청 건수, 누적 후원 합계, 응원·감사 인사, 작성자 표기(학과 XX학번)</td>
+                        <td className="p-2">플랫폼 현황 확인 (서비스 종료 시까지)</td>
+                      </tr>
+                      <tr>
+                        <td className="p-2 font-bold">로그인 회원</td>
+                        <td className="p-2">요청 경로, 교통수단, 금액, 메시지, 카풀 출발·도착지·시간·한마디</td>
+                        <td className="p-2">요청 확인 및 카풀 매칭 (게시 중)</td>
+                      </tr>
+                      <tr>
+                        <td className="p-2 font-bold">1:1 매칭된 상대방</td>
+                        <td className="p-2">은행명, 계좌번호, 예금주 표기(재학생 외 일부 가림), 증빙 사진</td>
+                        <td className="p-2">직접 송금 및 입금 확인 (매칭 시 5분간)</td>
+                      </tr>
+                      <tr>
+                        <td className="p-2 font-bold">운영진</td>
+                        <td className="p-2">인증 신청 정보, 판독 실패 사진, 신고·분쟁 기록, 사실 확인용 학교 메일</td>
+                        <td className="p-2">인증 확인, 부정 이용 방지, 분쟁 해결</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p className="text-[11.5px]">② 정보를 제공받은 이용자는 해당 목적과 기간 내에서만 정보를 이용해야 하며, 무단 저장·캡처·외부 유포를 금지합니다.</p>
+              </section>
+
+              <section className="space-y-1.5">
+                <h3 className="text-[13px] font-extrabold text-[#103575]">제4조(보유 기간 및 파기)</h3>
+                <ol className="list-decimal list-inside space-y-0.5 text-[11.5px]">
+                  <li>자동 판독(OCR)에 성공한 학생증·졸업증명서 이미지: 판독 즉시 파기(서버 미저장)</li>
+                  <li>계좌번호: 지원 요청 완료 및 입금 확인 후 24시간 이내 파기</li>
+                  <li>영수증, 현장 사진, 도착 사진, 일반 이용 기록: 학생총회 종료일 오후 11시 59분 파기</li>
+                  <li>부정수급 의심·송금 분쟁·판독 실패 자료: 해결 시까지(늦어도 종료 후 30일 이내 파기)</li>
+                </ol>
+              </section>
+
+              <section className="space-y-1.5">
+                <h3 className="text-[13px] font-extrabold text-[#103575]">제5조(처리 위탁 및 국외 이전)</h3>
+                <p className="text-[11.5px]">서비스는 Supabase, Inc.(DB·인증 저장), Vercel Inc.(웹 호스팅), Google LLC(OAuth 로그인)를 이용하며, 클라우드 인프라 특성상 미국 등 글로벌 리전으로 이전·처리될 수 있습니다.</p>
+              </section>
+
+              <section className="space-y-1.5">
+                <h3 className="text-[13px] font-extrabold text-[#103575]">제6조~제10조 (권리 행사 및 보호책임자)</h3>
+                <p className="text-[11.5px]">• 이용자는 언제든지 개인정보 열람·정정·삭제·처리정지 및 동의 철회를 요구할 수 있으며, 운영자는 10일 이내에 조치합니다.</p>
+                <p className="text-[11.5px]">• 주민등록번호, 카드번호, 전화번호, 타인의 얼굴, 상세 주소(동·호수)는 반드시 가린 뒤 제출해야 합니다.</p>
+                <p className="text-[11.5px]">• 개인정보 침해신고센터: 국번 없이 118 (privacy.kisa.or.kr) / 분쟁조정위원회: 1833-6972</p>
+              </section>
+            </div>
+          </main>
+        )}
+
+        {/* ===== 10. 이용약관 전용 페이지 ===== */}
         {view === 'terms' && (
           <main className="p-5 space-y-3">
             <div className="flex items-center justify-between border-b pb-3">
@@ -1121,12 +1323,12 @@ export default function HomePage() {
               <p><strong>제3조(운영자의 지위)</strong> 운영자는 비영리·자율 운영 주체로서 후원금을 보관·예치·중개하지 않으며, 이용자 간 직접 송금 정보만 안전하게 연결합니다.</p>
               <p><strong>제12조(무료 동승의 원칙)</strong> 동승 지원(카풀)은 순수한 호의에 기반한 무료 동승만을 원칙으로 하며, 어떠한 경우에도 금전적 대가를 요구할 수 없습니다.</p>
               <p><strong>제13조(개인정보의 보호)</strong> 운영자는 실명 대신 학과·학번(또는 마스킹)으로 표기하며, 계좌번호 등 민감 정보는 매칭 시 5분간만 공개합니다.</p>
-              <p className="text-slate-400">※ 제2조~제21조 전체 조항은 기존과 동일하게 적용됩니다.</p>
+              <p className="text-slate-400">※ 세부 개인정보 처리는 개인정보 처리방침을 따릅니다.</p>
             </div>
           </main>
         )}
 
-        {/* 하단 탭 바 (후원 목록 -> 메인 화면 이동) */}
+        {/* 하단 탭 바 */}
         <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] bg-white border-t border-slate-200 flex justify-around py-2.5 z-30">
           <button
             onClick={() => setView('home')}
