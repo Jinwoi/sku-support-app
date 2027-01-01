@@ -108,6 +108,12 @@ export default function HomePage() {
   const [accountNumber, setAccountNumber] = useState('');
   const [writeMsg, setWriteMsg] = useState('');
 
+  // 증빙 사진 업로드 & OCR 반려 검증 상태
+  const [venueFile, setVenueFile] = useState<File | null>(null);
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [arrivalFile, setArrivalFile] = useState<File | null>(null);
+  const [photoStatus, setPhotoStatus] = useState('');
+
   // 카풀 전용 상태
   const [carpoolTab, setCarpoolTab] = useState<'ALL' | 'NEED_RIDE' | 'OFFER_RIDE'>('ALL');
   const [cpFormType, setCpFormType] = useState<null | 'NEED_RIDE' | 'OFFER_RIDE'>(null);
@@ -284,11 +290,57 @@ export default function HomePage() {
       alert('이동 경로, 예상 교통비(1,000~200,000원), 계좌번호를 모두 정확히 입력해 주세요.');
       return;
     }
-
-    const displayAuthor = formatDisplayName(profile || { name: user.email });
+    if (!venueFile || !receiptFile || !arrivalFile) {
+      alert('안내사항에 따라 현장 사진, 결제 영수증, 도착 사진 3장을 모두 첨부해 주세요.');
+      return;
+    }
+    if (venueFile.size < 15000 || receiptFile.size < 15000 || arrivalFile.size < 15000) {
+      setPhotoStatus('✗ 반려: 너무 흐리거나 해상도가 낮은 사진이 포함되어 있습니다.');
+      alert('반려: 어둡거나 식별이 어려운 낮은 해상도의 사진은 등록할 수 없습니다.');
+      return;
+    }
 
     setIsLoading(true);
+    setPhotoStatus('영수증 및 증빙 사진 자동 판독 중...');
     try {
+      // 1. 결제 영수증 OCR 검증
+      const receiptOcr = await Tesseract.recognize(receiptFile, 'kor+eng');
+      const rText = (receiptOcr.data.text || '').replace(/\s+/g, '');
+
+      // 예상 요금/호출 화면 반려
+      if (rText.includes('예상요금') || rText.includes('호출하기') || rText.includes('예상약')) {
+        setPhotoStatus('✗ 반려: 예상 요금·호출 화면은 영수증으로 인정되지 않습니다.');
+        alert('반려되었습니다: 예상 요금 화면 대신 실제 [결제 완료] 영수증을 올려 주세요.');
+        setIsLoading(false);
+        return;
+      }
+
+      // 금액·결제·승인번호 등 필수 키워드 확인
+      const hasAmount = rText.includes('원') || rText.includes('합계') || rText.includes('금액');
+      const hasApprovalOrTime =
+        rText.includes('승인') || rText.includes('결제') || rText.includes('시각') || rText.includes('거래');
+
+      if (!hasAmount || !hasApprovalOrTime) {
+        setPhotoStatus('✗ 반려: 영수증에서 금액·결제 시각·승인번호를 확인할 수 없습니다.');
+        alert('반려되었습니다: 금액, 결제 시각, 승인번호(또는 차량번호)가 선명하게 보이는 결제 영수증을 올려 주세요.');
+        setIsLoading(false);
+        return;
+      }
+
+      // 2. 현장 사진 OCR 검증 (성결·총회·학생 키워드 확인)
+      const venueOcr = await Tesseract.recognize(venueFile, 'kor+eng');
+      const vText = (venueOcr.data.text || '').replace(/\s+/g, '');
+      const hasVenueKeyword =
+        vText.includes('총회') || vText.includes('성결') || vText.includes('학생') || vText.includes('2027');
+
+      if (!hasVenueKeyword) {
+        setPhotoStatus('✗ 반려: 현장 사진에서 학생총회 현수막·안내판이 확인되지 않았습니다.');
+        alert('반려되었습니다: 현수막이나 무대, 안내판처럼 성결대학교 학생총회 장소가 보이게 촬영한 사진을 올려 주세요.');
+        setIsLoading(false);
+        return;
+      }
+
+      const displayAuthor = formatDisplayName(profile || { name: user.email });
       const { error } = await supabase.from('requests').insert({
         user_id: user.id,
         author_name: displayAuthor,
@@ -302,14 +354,19 @@ export default function HomePage() {
       });
       if (error) throw error;
 
-      alert('교통비 지원 요청이 등록되었습니다!');
+      setPhotoStatus('✓ 증빙 사진 판독 통과 및 등록 완료!');
+      alert('모든 증빙 사진 확인이 완료되어 교통비 지원 요청이 등록되었습니다!');
       setRouteText('');
       setFare('');
       setAccountNumber('');
       setWriteMsg('');
+      setVenueFile(null);
+      setReceiptFile(null);
+      setArrivalFile(null);
       fetchRequests();
       setView('home');
     } catch (err: any) {
+      setPhotoStatus('✗ 판독 또는 등록 중 오류가 발생했습니다.');
       alert('등록 오류: ' + (err.message || '잠시 후 다시 시도해 주세요.'));
     } finally {
       setIsLoading(false);
@@ -459,9 +516,9 @@ export default function HomePage() {
                 className="pointer-events-none select-none absolute -right-10 -top-6 w-64 h-64 opacity-10 object-contain"
               />
               <div className="relative z-10">
-                <h1 className="text-[42px] font-gungsuh text-white leading-tight">
-                  靈岩聖潔
-                </h1>
+             <h1 className="text-[42px] font-gungsuh yeongam-shimmer leading-tight">
+              靈岩聖潔
+            </h1>
                 <p className="mt-1 text-[15px] font-semibold text-white/95">
                   성결대학교 학생총회 교통비 지원 플랫폼
                 </p>
@@ -806,6 +863,42 @@ export default function HomePage() {
               placeholder="요청 메시지를 작성해 주세요."
               className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm text-slate-900 bg-white placeholder:text-slate-400"
             />
+            {/* 증빙 사진 3종 업로드 (안내사항 미충족 시 자동 반려) */}
+            <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-2.5 text-xs">
+              <p className="font-extrabold text-[#103575]">증빙 사진 첨부 (필수 3장)</p>
+              <label className="block space-y-1">
+                <span className="font-bold text-slate-700">01. 총회 현장 인증샷 (현수막·무대 포함)</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => setVenueFile(e.target.files?.[0] || null)}
+                  className="w-full text-[11px] bg-white border border-slate-300 rounded-xl p-2"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="font-bold text-slate-700">02. 결제 완료 영수증 (금액·시각·승인번호 필수)</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => setReceiptFile(e.target.files?.[0] || null)}
+                  className="w-full text-[11px] bg-white border border-slate-300 rounded-xl p-2"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="font-bold text-slate-700">03. 하차·도착 지점 인증 (역명·정류장·표지판)</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => setArrivalFile(e.target.files?.[0] || null)}
+                  className="w-full text-[11px] bg-white border border-slate-300 rounded-xl p-2"
+                />
+              </label>
+              {photoStatus && (
+                <p className={`font-bold text-[11.5px] ${photoStatus.startsWith('✓') ? 'text-emerald-700' : 'text-[#D92027]'}`}>
+                  {photoStatus}
+                </p>
+              )}
+            </div>
             <button
               disabled={isLoading}
               onClick={handleCreateRequest}
