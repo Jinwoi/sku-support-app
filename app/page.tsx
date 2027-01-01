@@ -333,7 +333,7 @@ export default function HomePage() {
   const [view, setView] = useState<PageView>('home');
 
   // 메인 필터 / 응원 & 감사 인사 게시판 (DB 연동, 0개 시작)
-  const [reqFilter, setReqFilter] = useState<'ALL' | '교통' | '물품' | '기타'>('ALL');
+  const [reqFilter, setReqFilter] = useState<'ALL' | '교통' | '기타'>('ALL');
   const [cheerInput, setCheerInput] = useState('');
   const [cheers, setCheers] = useState<any[]>([]);
 
@@ -1351,7 +1351,7 @@ export default function HomePage() {
                 </div>
 
                 <div className="flex flex-wrap gap-1.5">
-                  {(['ALL', '교통', '물품', '기타'] as const).map((tab) => (
+                  {(['ALL', '교통', '기타'] as const).map((tab) => (
                     <button
                       key={tab}
                       onClick={() => setReqFilter(tab)}
