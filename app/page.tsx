@@ -74,6 +74,117 @@ function formatDisplayName(prof?: {
   return maskName(prof?.name);
 }
 
+/**
+ * 상대 시간 표시 (방금 전, X분 전, X시간 전, 날짜)
+ */
+function formatRelativeTime(iso?: string) {
+  if (!iso) return '방금 전';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '방금 전';
+  const diffMin = Math.floor((Date.now() - date.getTime()) / 60000);
+  if (diffMin < 1) return '방금 전';
+  if (diffMin < 60) return `${diffMin}분 전`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}시간 전`;
+  return `${date.getMonth() + 1}/${date.getDate()}`;
+}
+
+/**
+ * 이미지 파일 리사이즈·압축 후 Data URL 변환 (DB 저장 용량 최적화)
+ * OCR은 원본 File로 수행하고, 화면 표시·저장용만 압축합니다.
+ */
+function compressImageToDataUrl(file: File, maxWidth = 900, quality = 0.78): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          URL.revokeObjectURL(objectUrl);
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = (e) => reject(e);
+          reader.readAsDataURL(file);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+        URL.revokeObjectURL(objectUrl);
+        resolve(dataUrl);
+      } catch (err) {
+        URL.revokeObjectURL(objectUrl);
+        reject(err);
+      }
+    };
+    img.onerror = (err) => {
+      URL.revokeObjectURL(objectUrl);
+      reject(err);
+    };
+    img.src = objectUrl;
+  });
+}
+
+/**
+ * 재학생 모바일 ID 예시 목업 (스쿠아 + 이진우 + 00000000 + 작은 바코드)
+ */
+function MobileIdMockup() {
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-[#f4f8fc] p-4 space-y-2.5">
+      <div className="flex items-center justify-between">
+        <p className="text-xs font-extrabold text-[#103575]">모바일 ID 스크린샷 예시</p>
+        <span className="text-[10px] font-bold bg-blue-100 text-[#1B56B8] px-2 py-0.5 rounded-full">
+          전자출결 앱
+        </span>
+      </div>
+      <div className="mx-auto max-w-[260px] rounded-2xl bg-white border border-slate-200 shadow-sm p-4 text-center space-y-2.5">
+        <p className="text-[11px] font-bold text-slate-500">학생증 · Mobile ID</p>
+        <div className="grid grid-cols-2 gap-2.5 items-center bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+          <img
+            src="/skua.png"
+            alt="성결대학교 마스코트 스쿠아"
+            className="w-20 h-24 object-contain mx-auto rounded-lg bg-[#0d1b3e] p-1"
+          />
+          <div className="flex flex-col items-center justify-center gap-1">
+            <div
+              aria-label="바코드 예시 영역"
+              className="w-20 h-11 bg-white border border-slate-300 rounded flex items-center justify-center gap-[2px] px-1.5"
+            >
+              <span className="w-[2px] h-6 bg-slate-800" />
+              <span className="w-[1px] h-6 bg-slate-800" />
+              <span className="w-[3px] h-6 bg-slate-800" />
+              <span className="w-[1px] h-6 bg-slate-800" />
+              <span className="w-[2px] h-6 bg-slate-800" />
+              <span className="w-[3px] h-6 bg-slate-800" />
+              <span className="w-[1px] h-6 bg-slate-800" />
+              <span className="w-[2px] h-6 bg-slate-800" />
+            </div>
+            <span className="text-[9px] text-slate-400">바코드 영역</span>
+          </div>
+        </div>
+        <div className="bg-[#4b8df8]/15 rounded-lg py-1 text-right pr-3 text-[10px] font-bold text-[#1B56B8]">
+          00000000
+        </div>
+        <div className="space-y-0.5">
+          <p className="text-sm font-black text-slate-900">이진우</p>
+          <p className="text-xs font-bold text-slate-700">00000000</p>
+          <p className="text-[11px] font-semibold text-slate-500">컴퓨터공학과[재]</p>
+        </div>
+        <p className="text-[11px] font-black text-[#103575] pt-1 border-t border-slate-100">
+          성결대학교 SUNGKYUL UNIVERSITY
+        </p>
+      </div>
+      <p className="text-[10.5px] text-slate-500 text-center leading-relaxed">
+        전자출결 앱 홈 화면 우측 하단 <strong>[모바일 ID]</strong>를 눌러 이름·학번·학과가 모두 보이게 캡처해 주세요.
+      </p>
+    </div>
+  );
+}
+
 export default function HomePage() {
   const [user, setUser] = useState<any>(null);
   const [profile, setProfile] = useState<any>(null);
@@ -81,10 +192,10 @@ export default function HomePage() {
   const [carpools, setCarpools] = useState<any[]>([]);
   const [view, setView] = useState<PageView>('home');
 
-  // 메인 필터 / 응원 게시판 (초기 더미 2건 삭제 -> 0개 시작)
+  // 메인 필터 / 응원 & 감사 인사 게시판 (DB 연동, 0개 시작)
   const [reqFilter, setReqFilter] = useState<'ALL' | '교통' | '물품' | '기타'>('ALL');
   const [cheerInput, setCheerInput] = useState('');
-  const [cheers, setCheers] = useState<{ author: string; time: string; text: string }[]>([]);
+  const [cheers, setCheers] = useState<any[]>([]);
 
   // 관리자 코드 입력
   const [adminInput, setAdminInput] = useState('');
@@ -122,14 +233,55 @@ export default function HomePage() {
   const [cpTime, setCpTime] = useState('');
   const [cpMsg, setCpMsg] = useState('');
 
-  // 권한 판별 변수
+  // 선결제 인증 커뮤니티 전용 상태 (영수증 OCR + 가게/영수증 사진 + 댓글X·하트O)
+  const [prepays, setPrepays] = useState<any[]>([]);
+  const [likedPrepayIds, setLikedPrepayIds] = useState<string[]>([]);
+  const [showPrepayForm, setShowPrepayForm] = useState(false);
+  const [ppStore, setPpStore] = useState('');
+  const [ppItem, setPpItem] = useState('');
+  const [ppAmount, setPpAmount] = useState('');
+  const [ppKeyword, setPpKeyword] = useState('');
+  const [ppMsg, setPpMsg] = useState('');
+  const [ppStoreFile, setPpStoreFile] = useState<File | null>(null);
+  const [ppReceiptFile, setPpReceiptFile] = useState<File | null>(null);
+  const [ppOcrStatus, setPpOcrStatus] = useState('');
+
+  // 권한 및 인증 판별 변수
+  const isAdmin = profile?.role === 'ADMIN' || Boolean(user?.isAdmin);
   const isStudent = profile?.role === 'STUDENT';
   const isAlumni = profile?.role === 'ALUMNI';
-  const isAdmin = profile?.role === 'ADMIN' || user?.isAdmin;
+  const isVerified = Boolean(profile?.is_verified) || isAdmin;
+
+  /**
+   * 로그인 + 본인 인증 완료 여부 공통 체크 (미인증 계정 기능 악용 차단)
+   */
+  function requireVerified(actionName: string): boolean {
+    if (!user) {
+      alert(`${actionName}은(는) 로그인 후 이용할 수 있습니다.`);
+      setView('login');
+      return false;
+    }
+    if (!isVerified) {
+      alert(`${actionName}은(는) 본인 인증 완료 후 이용할 수 있습니다. 인증 화면으로 이동합니다.`);
+      const email = (user.email || '').toLowerCase();
+      setView(email.endsWith('@sungkyul.ac.kr') ? 'verify_student' : 'verify_alumni');
+      return false;
+    }
+    return true;
+  }
 
   useEffect(() => {
     fetchRequests();
     fetchCarpools();
+    fetchPrepays();
+    fetchCheers();
+
+    try {
+      const savedLikes = JSON.parse(localStorage.getItem('sku_prepay_likes') || '[]');
+      if (Array.isArray(savedLikes)) setLikedPrepayIds(savedLikes);
+    } catch {
+      // ignore
+    }
 
     supabase.auth.getUser().then(async ({ data }) => {
       if (data.user) {
@@ -138,10 +290,14 @@ export default function HomePage() {
           .from('profiles')
           .select('*')
           .eq('id', data.user.id)
-          .single();
+          .maybeSingle();
 
         if (prof) {
           setProfile(prof);
+          setStuNickname(prof.nickname || '');
+          setStuDept(prof.department || '');
+          setStuName(prof.name || '');
+          setStuNumber(prof.student_id || '');
           if (prof.is_verified && !sessionStorage.getItem('sku_guide_shown')) {
             setView('guide');
             sessionStorage.setItem('sku_guide_shown', '1');
@@ -150,11 +306,7 @@ export default function HomePage() {
 
         if (!prof?.is_verified) {
           const email = (data.user.email || '').toLowerCase();
-          if (email.endsWith('@sungkyul.ac.kr')) {
-            setView('verify_student');
-          } else {
-            setView('verify_alumni');
-          }
+          setView(email.endsWith('@sungkyul.ac.kr') ? 'verify_student' : 'verify_alumni');
         }
       }
     });
@@ -174,6 +326,22 @@ export default function HomePage() {
       .select('*')
       .order('created_at', { ascending: false });
     if (data) setCarpools(data);
+  }
+
+  async function fetchPrepays() {
+    const { data } = await supabase
+      .from('prepays')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (data) setPrepays(data);
+  }
+
+  async function fetchCheers() {
+    const { data } = await supabase
+      .from('cheers')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (data) setCheers(data);
   }
 
   function enterAdminMode() {
@@ -197,12 +365,16 @@ export default function HomePage() {
     }
     setUser(null);
     setProfile(null);
+    setStuNickname('');
+    setStuDept('');
+    setStuName('');
+    setStuNumber('');
     sessionStorage.removeItem('sku_guide_shown');
     setView('home');
     alert('로그아웃 되었습니다.');
   }
 
-  // OCR 본인 확인 (이름 + 학번 AND 조건 엄격 검증)
+  // OCR 본인 확인 (학교명 + 이름 + 학번 AND 조건 엄격 검증)
   async function handleVerifyDocument(type: 'student' | 'alumni') {
     if (!stuNickname.trim()) {
       alert('사이트에서 활동할 닉네임을 입력해 주세요.');
@@ -217,7 +389,7 @@ export default function HomePage() {
       return;
     }
     if (!stuFile) {
-      alert(type === 'student' ? '모바일 ID 사진을 첨부해 주세요.' : '졸업증명서 사진을 첨부해 주세요.');
+      alert(type === 'student' ? '모바일 ID 스크린샷을 첨부해 주세요.' : '졸업증명서 사진을 첨부해 주세요.');
       return;
     }
     if (type === 'student' && stuNumber.trim().length < 8) {
@@ -279,6 +451,7 @@ export default function HomePage() {
 
       setOcrStatus('✓ 본인 확인 및 인증이 완료되었습니다!');
       setStuFile(null);
+      sessionStorage.setItem('sku_guide_shown', '1');
       setView('guide');
     } catch (err: any) {
       alert('인증 오류: ' + (err.message || '잠시 후 다시 시도해 주세요.'));
@@ -289,11 +462,12 @@ export default function HomePage() {
 
   // 1) 교통비 지원 요청 등록 (간편 등록 — 증빙 사진은 도착 후 후기 단계에서 첨부)
   async function handleCreateRequest() {
-    if (!user) {
-      alert('로그인 후 이용해 주세요.');
-      setView('login');
+    if (!requireVerified('교통비 지원 요청 작성')) return;
+    if (isAlumni) {
+      alert('교통비 지원 요청은 재학생 계정에서 작성할 수 있습니다.');
       return;
     }
+
     const fareNum = Number(fare);
     if (!routeText.trim() || !fareNum || fareNum < 1000 || fareNum > 200000 || !accountNumber.trim()) {
       alert('이동 경로, 예상 교통비(1,000~200,000원), 계좌번호를 모두 정확히 입력해 주세요.');
@@ -332,11 +506,7 @@ export default function HomePage() {
 
   // 2) 도착 후 후기·감사 인사 등록 + 증빙 사진 3종 OCR 자동 반려 검증
   async function handleSubmitProof() {
-    if (!user) {
-      alert('로그인 후 이용해 주세요.');
-      setView('login');
-      return;
-    }
+    if (!requireVerified('도착 인증 및 감사 인사 작성')) return;
     if (!proofMessage.trim()) {
       alert('도착 후기와 선배님께 전할 감사 인사를 입력해 주세요.');
       return;
@@ -354,7 +524,6 @@ export default function HomePage() {
     setIsLoading(true);
     setPhotoStatus('영수증 및 증빙 사진 자동 판독 중...');
     try {
-      // 결제 영수증 OCR 검증
       const receiptOcr = await Tesseract.recognize(receiptFile, 'kor+eng');
       const rText = (receiptOcr.data.text || '').replace(/\s+/g, '');
 
@@ -376,7 +545,6 @@ export default function HomePage() {
         return;
       }
 
-      // 현장 사진 OCR 검증
       const venueOcr = await Tesseract.recognize(venueFile, 'kor+eng');
       const vText = (venueOcr.data.text || '').replace(/\s+/g, '');
       const hasVenueKeyword =
@@ -391,16 +559,23 @@ export default function HomePage() {
 
       const displayAuthor = formatDisplayName(profile || { name: user.email });
 
-      // 응원 & 감사 인사 게시판에 자동 등록
-      setCheers((prev) => [
-        { author: displayAuthor, time: '방금 전', text: proofMessage.trim() },
-        ...prev,
-      ]);
+      // 응원 & 감사 인사 테이블(DB)에 영구 등록
+      const { error: cheerError } = await supabase.from('cheers').insert({
+        user_id: user.id,
+        author_name: displayAuthor,
+        content: proofMessage.trim(),
+      });
+      if (cheerError) throw cheerError;
 
       if (proofTargetId) {
-        await supabase.from('requests').update({ status: 'DONE' }).eq('id', proofTargetId);
+        const { error: reqError } = await supabase
+          .from('requests')
+          .update({ status: 'DONE' })
+          .eq('id', proofTargetId);
+        if (reqError) throw reqError;
         fetchRequests();
       }
+      fetchCheers();
 
       setPhotoStatus('✓ 증빙 사진 확인 및 후기·감사 인사 등록 완료!');
       alert('증빙 사진 판독을 통과하여 후기 및 감사 인사가 등록되었습니다!');
@@ -418,28 +593,32 @@ export default function HomePage() {
     }
   }
 
-  // 3) 응원 & 감사 인사 등록 (로그인 필수)
-  function handleAddCheer() {
-    if (!user) {
-      alert('응원 및 감사 인사는 로그인 후 작성할 수 있습니다.');
-      setView('login');
-      return;
-    }
+  // 3) 응원 & 감사 인사 등록 (로그인·본인 인증 필수 + DB 영구 저장)
+  async function handleAddCheer() {
+    if (!requireVerified('응원 및 감사 인사 작성')) return;
     if (!cheerInput.trim()) {
       alert('응원 메시지를 입력해 주세요.');
       return;
     }
+
     const author = formatDisplayName(profile || { name: user.email });
-    setCheers((prev) => [{ author, time: '방금 전', text: cheerInput.trim() }, ...prev]);
-    setCheerInput('');
+    try {
+      const { error } = await supabase.from('cheers').insert({
+        user_id: user.id,
+        author_name: author,
+        content: cheerInput.trim(),
+      });
+      if (error) throw error;
+      setCheerInput('');
+      fetchCheers();
+    } catch (err: any) {
+      alert('응원 등록 오류: ' + (err.message || '잠시 후 다시 시도해 주세요.'));
+    }
   }
 
+  // 4) 카풀 등록 및 매칭 (인증 필수)
   async function handleCreateCarpool() {
-    if (!user) {
-      alert('로그인 후 카풀을 이용할 수 있습니다.');
-      setView('login');
-      return;
-    }
+    if (!requireVerified('카풀 등록')) return;
     if (!cpDepart.trim() || !cpDest.trim() || !cpFormType) {
       alert('출발지와 도착지를 모두 입력해 주세요.');
       return;
@@ -481,11 +660,7 @@ export default function HomePage() {
   }
 
   async function handleMatchCarpool(item: any) {
-    if (!user) {
-      alert('로그인 후 매칭할 수 있습니다.');
-      setView('login');
-      return;
-    }
+    if (!requireVerified('카풀 매칭')) return;
     if (item.user_id === user.id) {
       alert('본인이 작성한 글에는 매칭할 수 없습니다.');
       return;
@@ -515,6 +690,117 @@ export default function HomePage() {
     }
   }
 
+  // 5) 선결제 인증 커뮤니티 글 등록 (영수증 OCR로 가게 이름 + 결제 키워드 일치 확인 + 사진 압축 저장)
+  async function handleCreatePrepay() {
+    if (!requireVerified('선결제 인증 글 작성')) return;
+    if (!isAlumni && !isAdmin) {
+      alert('선결제 인증 글은 졸업생(선배) 계정에서 작성할 수 있습니다.');
+      return;
+    }
+    if (!ppStore.trim() || !ppItem.trim()) {
+      alert('가게 이름과 선결제 메뉴/수량을 입력해 주세요.');
+      return;
+    }
+    if (!ppStoreFile || !ppReceiptFile) {
+      alert('가게 사진과 결제 영수증 사진 2장을 모두 첨부해 주세요.');
+      return;
+    }
+
+    setIsLoading(true);
+    setPpOcrStatus('영수증 텍스트 변환 및 가게 이름 대조 중...');
+    try {
+      const ocrResult = await Tesseract.recognize(ppReceiptFile, 'kor+eng');
+      const rText = (ocrResult.data.text || '').replace(/\s+/g, '').toUpperCase();
+      const cleanStore = ppStore.trim().replace(/\s+/g, '').toUpperCase();
+
+      const hasStoreName = rText.includes(cleanStore);
+      const hasPaymentKeyword =
+        rText.includes('원') ||
+        rText.includes('합계') ||
+        rText.includes('결제') ||
+        rText.includes('승인') ||
+        rText.includes('금액');
+
+      if (!hasStoreName || !hasPaymentKeyword) {
+        setPpOcrStatus(
+          `✗ 반려: 영수증에서 입력하신 가게 이름(${hasStoreName ? 'O' : 'X'}) 또는 결제·금액 정보(${hasPaymentKeyword ? 'O' : 'X'})를 확인할 수 없습니다.`
+        );
+        alert('반려되었습니다: 입력하신 가게 이름과 결제 금액·승인 내역이 선명하게 보이는 영수증을 첨부해 주세요.');
+        setIsLoading(false);
+        return;
+      }
+
+      const [storeImageUrl, receiptImageUrl] = await Promise.all([
+        compressImageToDataUrl(ppStoreFile, 900, 0.78),
+        compressImageToDataUrl(ppReceiptFile, 900, 0.8),
+      ]);
+
+      const displayAuthor = formatDisplayName(profile || { name: user.email });
+      const { error } = await supabase.from('prepays').insert({
+        user_id: user.id,
+        author_name: displayAuthor,
+        store_name: ppStore.trim(),
+        item_info: ppItem.trim(),
+        amount: Number(ppAmount) || 0,
+        keyword: ppKeyword.trim() || '현장 문의',
+        message: ppMsg.trim(),
+        store_image_url: storeImageUrl,
+        receipt_image_url: receiptImageUrl,
+        likes: 0,
+        status: 'OPEN',
+      });
+      if (error) throw error;
+
+      setPpOcrStatus('✓ 영수증 확인 및 선결제 인증 등록 완료!');
+      alert('영수증 확인이 완료되어 선결제 인증 글이 등록되었습니다!');
+      setPpStore('');
+      setPpItem('');
+      setPpAmount('');
+      setPpKeyword('');
+      setPpMsg('');
+      setPpStoreFile(null);
+      setPpReceiptFile(null);
+      setShowPrepayForm(false);
+      fetchPrepays();
+    } catch (err: any) {
+      setPpOcrStatus('✗ 판독 또는 등록 중 오류가 발생했습니다.');
+      alert('선결제 등록 오류: ' + (err.message || '잠시 후 다시 시도해 주세요.'));
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  // 6) 선결제 커뮤니티 하트 토글 (댓글 X, 하트만)
+  async function handleTogglePrepayLike(item: any) {
+    const id = String(item.id);
+    const alreadyLiked = likedPrepayIds.includes(id);
+    const currentLikes = Number(item.likes || 0);
+    const nextLikes = Math.max(0, alreadyLiked ? currentLikes - 1 : currentLikes + 1);
+
+    const nextIds = alreadyLiked
+      ? likedPrepayIds.filter((x) => x !== id)
+      : [...likedPrepayIds, id];
+
+    setLikedPrepayIds(nextIds);
+    try {
+      localStorage.setItem('sku_prepay_likes', JSON.stringify(nextIds));
+    } catch {
+      // ignore
+    }
+
+    setPrepays((prev) => prev.map((p) => (String(p.id) === id ? { ...p, likes: nextLikes } : p)));
+
+    const { error } = await supabase
+      .from('prepays')
+      .update({ likes: nextLikes })
+      .eq('id', item.id);
+
+    if (error) {
+      setLikedPrepayIds(likedPrepayIds);
+      setPrepays((prev) => prev.map((p) => (String(p.id) === id ? { ...p, likes: currentLikes } : p)));
+    }
+  }
+
   const filteredRequests = requests.filter((r) => {
     if (reqFilter === 'ALL' || reqFilter === '교통') return true;
     return false;
@@ -534,7 +820,7 @@ export default function HomePage() {
   return (
     <div className="min-h-screen bg-[#eef2f8] text-slate-900 flex justify-center">
       <div className="w-full max-w-[460px] bg-[#f4f7fc] min-h-screen shadow-xl relative pb-24">
-        {/* 상단 블루 헤더 */}
+        {/* 상단 블루 헤더 (재학생 운영 뱃지 없음) */}
         <header className="sticky top-0 z-30 bg-[#1B4EA3] text-white px-4 py-3 flex items-center justify-between shadow-sm">
           <button onClick={() => setView('home')} className="flex items-center gap-2 text-left">
             <img
@@ -574,7 +860,7 @@ export default function HomePage() {
                   성결대학교 학생총회 교통비 지원 플랫폼
                 </p>
 
-                <div className="mt-6 rounded-2xl bg-white/12 backdrop-blur-sm border border-white/20 p-4">
+                <div className="mt-6 rounded-2xl bg-white/15 backdrop-blur-sm border border-white/20 p-4">
                   <p className="text-xs text-white/85">
                     지금까지 <strong className="text-white">{doneCount}건</strong>이 전달됐습니다.
                   </p>
@@ -599,40 +885,104 @@ export default function HomePage() {
             </section>
 
             <main className="px-4 -mt-4 relative z-20 space-y-3.5 pb-6">
-              {/* 영암성결 학생총회 안내 카드 */}
+              {/* 미인증 로그인 계정 안내 배너 */}
+              {user && !isVerified && (
+                <section className="bg-amber-50 border border-amber-300 rounded-2xl p-3.5 flex items-center justify-between gap-2 shadow-sm">
+                  <p className="text-[11.5px] font-bold text-amber-950 leading-snug">
+                    아직 본인 인증이 완료되지 않았습니다. 인증 후 모든 기능을 이용할 수 있습니다.
+                  </p>
+                  <button
+                    onClick={() => {
+                      const email = (user.email || '').toLowerCase();
+                      setView(email.endsWith('@sungkyul.ac.kr') ? 'verify_student' : 'verify_alumni');
+                    }}
+                    className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-600 text-white text-[11px] font-extrabold"
+                  >
+                    인증하기
+                  </button>
+                </section>
+              )}
+
+              {/* 상태별 맞춤 안내 카드: 비로그인(로그인 방법) / 졸업생(카풀·지원·선결제) / 재학생(인증 안내) */}
               <section className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className="bg-amber-100 text-amber-800 text-[10px] font-extrabold px-2 py-0.5 rounded">
-                      안내
+                      {!user ? '로그인 안내' : isAlumni ? '선배님 안내' : '안내'}
                     </span>
-                    <h2 className="text-[14px] font-extrabold text-[#103575]">영암성결 학생총회 안내</h2>
+                    <h2 className="text-[14px] font-extrabold text-[#103575]">
+                      {!user
+                        ? '로그인 및 인증 방법'
+                        : isAlumni
+                        ? '졸업생(선배) 이용 안내'
+                        : '영암성결 학생총회 안내'}
+                    </h2>
                   </div>
                   <button
-                    onClick={() => setView('photo_guide')}
+                    onClick={() => setView(!user || isAlumni ? 'guide' : 'photo_guide')}
                     className="text-[11px] font-bold text-[#1B56B8] underline underline-offset-2"
                   >
-                    사진·영수증 안내
+                    {!user ? '모바일 ID 예시' : isAlumni ? '상세 보기' : '사진·영수증 안내'}
                   </button>
                 </div>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  학교를 향한 진심으로 모여주신 학우 여러분과 선배님들께 진심으로 감사드립니다.
-                  본 플랫폼은 자금을 보관·중개하지 않고 선배와 후배를 1:1로 연결합니다.
-                </p>
-                <div className="bg-slate-50 rounded-xl p-3 space-y-1.5 text-[11.5px] text-slate-700">
-                  <p>
-                    <strong className="text-[#1B56B8] inline-block w-14">교통비 요청</strong>
-                    이동 경로·예상 금액·본인 명의 계좌 등록
-                  </p>
-                  <p>
-                    <strong className="text-[#1B56B8] inline-block w-14">도착 인증</strong>
-                    도착 후 증빙 사진 3장·감사글 작성
-                  </p>
-                  <p>
-                    <strong className="text-[#1B56B8] inline-block w-14">입금 확인</strong>
-                    후배님은 입금 확인을 누르고 감사인사를 남겨주세요
-                  </p>
-                </div>
+
+                {/* 1) 비로그인 상태: 로그인 방법 */}
+                {!user && (
+                  <div className="space-y-2 text-[11.5px] text-slate-700">
+                    <div className="bg-blue-50/70 rounded-xl p-3 space-y-1">
+                      <p className="font-extrabold text-[#103575]">재학생 로그인 순서</p>
+                      <p>① 학교 Google 계정(<strong>@sungkyul.ac.kr</strong>) 로그인</p>
+                      <p>② 전자출결 앱 접속 → <strong>[모바일 ID]</strong> 스크린샷</p>
+                      <p>③ 인증 화면에 닉네임·학과·이름·학번 입력 후 첨부</p>
+                    </div>
+                    <div className="bg-red-50/70 rounded-xl p-3 space-y-1">
+                      <p className="font-extrabold text-[#991B1B]">졸업생(선배) 로그인 순서</p>
+                      <p>① 일반 Google 계정 로그인 → ② <strong>졸업증명서</strong> 인증 완료</p>
+                    </div>
+                  </div>
+                )}
+
+                {/* 2) 졸업생(선배) 로그인 상태: 카풀 매칭법 · 교통비 지원법 · 선결제 안내 */}
+                {user && isAlumni && (
+                  <div className="bg-slate-50 rounded-xl p-3 space-y-2 text-[11.5px] text-slate-700">
+                    <p>
+                      <strong className="text-[#D92027] inline-block w-[74px]">카풀 매칭법</strong>
+                      하단 [태워 주기] 탭에서 동승 희망 글을 매칭하거나 직접 등록 (무료 동승 원칙)
+                    </p>
+                    <p>
+                      <strong className="text-[#D92027] inline-block w-[74px]">교통비 지원법</strong>
+                      아래 후원 요청의 [1:1 매칭하기] 클릭 → 5분간 공개되는 계좌로 직접 송금
+                    </p>
+                    <p>
+                      <strong className="text-[#D92027] inline-block w-[74px]">선결제 안내</strong>
+                      하단 [선결제] 탭에서 가게 이름·가게 사진·결제 영수증을 인증해 공유
+                    </p>
+                  </div>
+                )}
+
+                {/* 3) 재학생·관리자 로그인 상태: 기존 인증 안내 */}
+                {user && !isAlumni && (
+                  <>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      학교를 향한 진심으로 모여주신 학우 여러분과 선배님들께 진심으로 감사드립니다.
+                      본 플랫폼은 자금을 보관·중개하지 않고 선배와 후배를 1:1로 연결합니다.
+                    </p>
+                    <div className="bg-slate-50 rounded-xl p-3 space-y-1.5 text-[11.5px] text-slate-700">
+                      <p>
+                        <strong className="text-[#1B56B8] inline-block w-14">교통비 요청</strong>
+                        이동 경로·예상 금액·본인 명의 계좌 등록
+                      </p>
+                      <p>
+                        <strong className="text-[#1B56B8] inline-block w-14">도착 인증</strong>
+                        도착 후 증빙 사진 3장·감사글 작성
+                      </p>
+                      <p>
+                        <strong className="text-[#1B56B8] inline-block w-14">입금 확인</strong>
+                        후배님은 입금 확인을 누르고 감사인사를 남겨주세요
+                      </p>
+                    </div>
+                  </>
+                )}
               </section>
 
               {/* 함께하는 聖潔人 통계 카드 */}
@@ -642,14 +992,14 @@ export default function HomePage() {
                     함께하는 <span className="font-gungsuh text-[#103575] text-[14px] tracking-[0.08em]">聖潔人</span>
                   </p>
                   <p className="text-[28px] font-black text-[#103575] leading-tight mt-0.5">
-                    {requests.length + carpools.length}
+                    {requests.length + carpools.length + prepays.length}
                     <span className="text-sm font-bold text-slate-700 ml-0.5">명</span>
                   </p>
                 </div>
                 <div className="text-right text-[11.5px] text-slate-600 space-y-1">
                   <p>
                     재학생 <strong className="text-[#1B56B8]">{requests.length}명</strong> · 선배{' '}
-                    <strong className="text-[#D92027]">{doneCount}명</strong>
+                    <strong className="text-[#D92027]">{doneCount + prepays.length}명</strong>
                   </p>
                   <p>
                     카풀 참여 예정 <strong className="text-slate-900">{carpools.length}명</strong>
@@ -657,7 +1007,7 @@ export default function HomePage() {
                 </div>
               </section>
 
-              {/* 응원 & 감사 인사 카드 (로그인 필수, 0개 시작) */}
+              {/* 응원 & 감사 인사 카드 (로그인·인증 필수, DB 연동 0개 시작) */}
               <section className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
                 <div className="flex items-center justify-between">
                   <h2 className="text-[14px] font-extrabold text-slate-900">
@@ -671,17 +1021,17 @@ export default function HomePage() {
                   <input
                     value={cheerInput}
                     onChange={(e) => setCheerInput(e.target.value)}
-                    onFocus={() => {
-                      if (!user) {
-                        alert('응원 및 감사 인사는 로그인 후 작성할 수 있습니다.');
-                        setView('login');
+                    onFocus={(e) => {
+                      if (!user || !isVerified) {
+                        e.currentTarget.blur();
+                        requireVerified('응원 및 감사 인사 작성');
                       }
                     }}
                     onKeyDown={(e) => { if (e.key === 'Enter') handleAddCheer(); }}
                     placeholder={
-                      user
+                      user && isVerified
                         ? '선후배님께 따뜻한 한마디를 남겨주세요'
-                        : '로그인 후 응원 메시지를 남길 수 있습니다'
+                        : '로그인·본인 인증 후 메시지를 남길 수 있습니다'
                     }
                     className="flex-1 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 bg-white placeholder:text-slate-400"
                   />
@@ -698,12 +1048,13 @@ export default function HomePage() {
                   </p>
                 ) : (
                   <div className="space-y-2.5 pt-1">
-                    {cheers.map((c, idx) => (
-                      <div key={idx} className="text-xs leading-relaxed border-b border-slate-100 last:border-b-0 pb-2 last:pb-0">
+                    {cheers.map((c) => (
+                      <div key={c.id} className="text-xs leading-relaxed border-b border-slate-100 last:border-b-0 pb-2 last:pb-0">
                         <p className="font-bold text-[#1B56B8]">
-                          {c.author} <span className="text-slate-400 font-normal">· {c.time}</span>
+                          {c.author_name}{' '}
+                          <span className="text-slate-400 font-normal">· {formatRelativeTime(c.created_at)}</span>
                         </p>
-                        <p className="text-slate-700 mt-0.5">{c.text}</p>
+                        <p className="text-slate-700 mt-0.5">{c.content}</p>
                       </div>
                     ))}
                   </div>
@@ -748,7 +1099,7 @@ export default function HomePage() {
                 ) : (
                   <button
                     onClick={() => {
-                      if (!user) { setView('login'); return; }
+                      if (!requireVerified('후원 매칭')) return;
                       alert('아래 후원 요청 목록에서 1:1 매칭하기 버튼을 눌러주세요.');
                     }}
                     className="w-full py-3 rounded-xl bg-[#1B56B8] hover:bg-[#103575] text-white text-sm font-extrabold transition"
@@ -766,7 +1117,10 @@ export default function HomePage() {
                   </h3>
                   {!isAlumni && (
                     <button
-                      onClick={() => setView(user ? 'write' : 'login')}
+                      onClick={() => {
+                        if (!requireVerified('교통비 지원 요청 작성')) return;
+                        setView('write');
+                      }}
                       className="text-xs font-bold text-[#1B56B8] bg-white border border-blue-200 px-3 py-1.5 rounded-lg"
                     >
                       + 요청글 쓰기
@@ -824,6 +1178,7 @@ export default function HomePage() {
                           ) : user && r.user_id === user.id ? (
                             <button
                               onClick={() => {
+                                if (!requireVerified('도착 인증 및 후기 작성')) return;
                                 setProofTargetId(r.id);
                                 setPhotoStatus('');
                                 setView('proof');
@@ -839,7 +1194,7 @@ export default function HomePage() {
                           ) : (
                             <button
                               onClick={() => {
-                                if (!user) { setView('login'); return; }
+                                if (!requireVerified('1:1 후원 매칭')) return;
                                 alert(`${r.author_name} 학우님과 1:1 매칭 요청이 접수되었습니다.`);
                               }}
                               className="px-4 py-2 rounded-xl bg-[#1B56B8] text-white text-xs font-bold"
@@ -1049,7 +1404,7 @@ export default function HomePage() {
               {(!user || isStudent || isAdmin) && (
                 <button
                   onClick={() => {
-                    if (!user) { setView('login'); return; }
+                    if (!requireVerified('동승 희망 등록')) return;
                     setCpFormType(cpFormType === 'NEED_RIDE' ? null : 'NEED_RIDE');
                   }}
                   className={`py-3 rounded-xl text-xs font-extrabold border transition ${
@@ -1064,7 +1419,7 @@ export default function HomePage() {
               {(!user || isAlumni || isAdmin) && (
                 <button
                   onClick={() => {
-                    if (!user) { setView('login'); return; }
+                    if (!requireVerified('태워 주기 등록')) return;
                     setCpFormType(cpFormType === 'OFFER_RIDE' ? null : 'OFFER_RIDE');
                   }}
                   className={`py-3 rounded-xl text-xs font-extrabold border transition ${
@@ -1182,21 +1537,194 @@ export default function HomePage() {
           </main>
         )}
 
-        {/* ===== 4. 선결제 전용 페이지 ===== */}
+        {/* ===== 4. 선결제 인증 커뮤니티 (영수증 OCR + 가게/영수증 사진 + 댓글X·하트O) ===== */}
         {view === 'prepay' && (
           <main className="p-5 space-y-4">
             <div className="border-b pb-3">
-              <h2 className="text-lg font-extrabold text-[#103575]">선결제 후원</h2>
+              <h2 className="text-lg font-extrabold text-[#103575]">선결제 인증 커뮤니티</h2>
               <p className="text-xs text-slate-500 mt-1">
-                학생총회 참석 후배들을 위한 인근 카페·식당 선결제 공유 페이지입니다.
+                선배님이 영수증 인증으로 남긴 선결제 소식을 확인하고 하트(♥)로 마음을 전하세요.
               </p>
             </div>
-            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-2 text-xs text-amber-900 leading-relaxed">
-              <p className="font-extrabold text-sm">이용 안내</p>
-              <p>• 운영자는 후원금을 직접 보관하지 않는 비영리 연결 플랫폼입니다.</p>
-              <p>• 선결제 후원을 희망하는 졸업생(선배)께서는 매장에 직접 결제 후 인증 정보를 공유해 주세요.</p>
-              <p>• 제휴 매장 목록은 학생총회 일정에 맞춰 순차 공개됩니다.</p>
-            </div>
+
+            {(!user || isAlumni || isAdmin) && (
+              <button
+                onClick={() => {
+                  if (!requireVerified('선결제 인증 글 작성')) return;
+                  setPpOcrStatus('');
+                  setShowPrepayForm(!showPrepayForm);
+                }}
+                className="w-full py-3 rounded-xl bg-[#D92027] hover:bg-[#b91c1c] text-white text-xs font-extrabold transition"
+              >
+                {showPrepayForm ? '작성 창 닫기' : '+ 선결제 영수증 인증 글 작성 (졸업생)'}
+              </button>
+            )}
+
+            {showPrepayForm && (
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-sm">
+                <p className="text-xs font-extrabold text-[#103575]">선결제 영수증 인증</p>
+                <p className="text-[11px] text-slate-500">
+                  입력하신 <strong>가게 이름</strong>이 첨부한 <strong>영수증 텍스트</strong>에 포함되어 있어야 등록됩니다.
+                </p>
+                <input
+                  value={ppStore}
+                  onChange={(e) => setPpStore(e.target.value)}
+                  placeholder="가게 이름 (영수증 상호명과 동일하게 입력)"
+                  className="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-xs text-slate-900 bg-white placeholder:text-slate-400"
+                />
+                <input
+                  value={ppItem}
+                  onChange={(e) => setPpItem(e.target.value)}
+                  placeholder="선결제 메뉴/수량 (예: 아메리카노 30잔)"
+                  className="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-xs text-slate-900 bg-white placeholder:text-slate-400"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="number"
+                    value={ppAmount}
+                    onChange={(e) => setPpAmount(e.target.value)}
+                    placeholder="금액 (선택, 숫자만)"
+                    className="border border-slate-300 rounded-xl px-3 py-2.5 text-xs text-slate-900 bg-white placeholder:text-slate-400"
+                  />
+                  <input
+                    value={ppKeyword}
+                    onChange={(e) => setPpKeyword(e.target.value)}
+                    placeholder="이용 키워드 (예: 영암성결)"
+                    className="border border-slate-300 rounded-xl px-3 py-2.5 text-xs text-slate-900 bg-white placeholder:text-slate-400"
+                  />
+                </div>
+                <textarea
+                  value={ppMsg}
+                  onChange={(e) => setPpMsg(e.target.value)}
+                  rows={3}
+                  placeholder="후배들에게 전할 한마디를 남겨주세요."
+                  className="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-xs text-slate-900 bg-white placeholder:text-slate-400"
+                />
+
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2 text-[11.5px]">
+                  <label className="block space-y-1">
+                    <span className="font-bold text-slate-700">01. 가게 사진 첨부 (필수)</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => setPpStoreFile(e.target.files?.[0] || null)}
+                      className="w-full text-[11px] bg-white border border-slate-300 rounded-lg p-1.5"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="font-bold text-slate-700">02. 결제 영수증 사진 첨부 (OCR 자동 검증)</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => setPpReceiptFile(e.target.files?.[0] || null)}
+                      className="w-full text-[11px] bg-white border border-slate-300 rounded-lg p-1.5"
+                    />
+                  </label>
+                  {ppOcrStatus && (
+                    <p className={`font-bold ${ppOcrStatus.startsWith('✓') ? 'text-emerald-700' : 'text-[#D92027]'}`}>
+                      {ppOcrStatus}
+                    </p>
+                  )}
+                </div>
+
+                <button
+                  disabled={isLoading}
+                  onClick={handleCreatePrepay}
+                  className="w-full py-3 rounded-xl bg-[#103575] text-white text-xs font-extrabold"
+                >
+                  {isLoading ? '영수증 확인 및 등록 중...' : '영수증 인증 후 등록하기'}
+                </button>
+              </div>
+            )}
+
+            {prepays.length === 0 ? (
+              <div className="py-12 text-center text-xs text-slate-500 bg-white rounded-2xl border border-slate-200">
+                아직 등록된 선결제 인증 글이 없습니다.
+              </div>
+            ) : (
+              <div className="space-y-3.5">
+                {prepays.map((p) => {
+                  const isLiked = likedPrepayIds.includes(String(p.id));
+                  return (
+                    <article
+                      key={p.id}
+                      className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden"
+                    >
+                      <div className="p-4 pb-2.5 flex items-start justify-between">
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">
+                              ✓ 영수증 인증됨
+                            </span>
+                            <span className="text-[11px] font-bold text-[#1B56B8]">{p.author_name}</span>
+                          </div>
+                          <h3 className="text-[15px] font-black text-slate-900 mt-1">{p.store_name}</h3>
+                        </div>
+                        {Number(p.amount) > 0 && (
+                          <span className="text-xs font-black text-[#D92027]">
+                            {Number(p.amount).toLocaleString()}원
+                          </span>
+                        )}
+                      </div>
+
+                      {(p.store_image_url || p.receipt_image_url) && (
+                        <div className="grid grid-cols-2 gap-1.5 px-4 pb-3">
+                          {p.store_image_url && (
+                            <div className="space-y-1">
+                              <img
+                                src={p.store_image_url}
+                                alt={`${p.store_name} 가게 사진`}
+                                className="w-full h-36 object-cover rounded-xl border border-slate-200"
+                              />
+                              <p className="text-[10px] text-center text-slate-500 font-semibold">가게 사진</p>
+                            </div>
+                          )}
+                          {p.receipt_image_url && (
+                            <div className="space-y-1">
+                              <img
+                                src={p.receipt_image_url}
+                                alt={`${p.store_name} 영수증 사진`}
+                                className="w-full h-36 object-cover rounded-xl border border-slate-200"
+                              />
+                              <p className="text-[10px] text-center text-slate-500 font-semibold">결제 영수증</p>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="px-4 pb-3 space-y-1.5">
+                        <div className="bg-blue-50/70 border border-blue-100 rounded-xl px-3 py-2 text-xs">
+                          <p className="font-extrabold text-[#103575]">{p.item_info}</p>
+                          <p className="text-[11px] text-slate-600 mt-0.5">
+                            이용 키워드: <strong className="text-[#1B56B8]">{p.keyword || '현장 문의'}</strong>
+                          </p>
+                        </div>
+                        {p.message && (
+                          <p className="text-xs text-slate-700 leading-relaxed pt-1">{p.message}</p>
+                        )}
+                      </div>
+
+                      <div className="px-4 py-2.5 border-t border-slate-100 flex items-center justify-between bg-slate-50/60">
+                        <span className="text-[10.5px] text-slate-400">
+                          댓글 없이 하트로 감사 마음을 전해요
+                        </span>
+                        <button
+                          onClick={() => handleTogglePrepayLike(p)}
+                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold border transition ${
+                            isLiked
+                              ? 'bg-red-50 text-[#D92027] border-red-200'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          <span>{isLiked ? '♥' : '♡'}</span>
+                          <span>{Number(p.likes || 0)}</span>
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
           </main>
         )}
 
@@ -1210,15 +1738,16 @@ export default function HomePage() {
               </button>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
-              본인 유형에 맞는 로그인 버튼을 선택해 주세요.
+              본인 유형에 맞는 로그인 버튼을 선택해 주세요. 본인 인증을 완료해야 글 작성 및 매칭이 가능합니다.
             </p>
 
             {/* 재학생 로그인 */}
             <div className="bg-blue-50/70 border border-blue-200 rounded-2xl p-4 space-y-2.5">
               <div>
                 <p className="text-sm font-extrabold text-[#103575]">재학생 로그인</p>
-                <p className="text-[11px] text-slate-600 mt-0.5">
-                  반드시 학교 Google 계정(<strong>@sungkyul.ac.kr</strong>)으로 로그인해 주세요.
+                <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+                  ① 학교 Google 계정(<strong>@sungkyul.ac.kr</strong>) 로그인<br />
+                  ② 전자출결 앱 접속 → <strong>[모바일 ID]</strong> 스크린샷 첨부
                 </p>
               </div>
               <button
@@ -1242,8 +1771,9 @@ export default function HomePage() {
             <div className="bg-red-50/70 border border-red-200 rounded-2xl p-4 space-y-2.5">
               <div>
                 <p className="text-sm font-extrabold text-[#991B1B]">졸업생(선배) 로그인</p>
-                <p className="text-[11px] text-slate-600 mt-0.5">
-                  일반 개인 Google 계정으로 로그인 후 졸업증명서로 동문 인증을 진행합니다.
+                <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+                  ① 일반 개인 Google 계정 로그인<br />
+                  ② <strong>졸업증명서</strong> 사진 첨부로 동문 인증 완료
                 </p>
               </div>
               <button
@@ -1263,6 +1793,13 @@ export default function HomePage() {
               </button>
             </div>
 
+            <button
+              onClick={() => setView('guide')}
+              className="w-full py-2.5 rounded-xl bg-white border border-slate-300 text-slate-700 text-xs font-bold"
+            >
+              모바일 ID 스크린샷 예시 보기
+            </button>
+
             <div className="pt-4 border-t border-slate-200">
               <input
                 value={adminInput}
@@ -1280,8 +1817,14 @@ export default function HomePage() {
         {/* ===== 6. 재학생/졸업생 OCR 인증 (닉네임 + 이름/학번 AND 일치 검증) ===== */}
         {view === 'verify_student' && (
           <main className="p-5 space-y-4">
-            <h2 className="text-lg font-extrabold text-[#103575] border-b pb-3">재학생 인증 (모바일 ID)</h2>
+            <div className="flex items-center justify-between border-b pb-3">
+              <h2 className="text-lg font-extrabold text-[#103575]">재학생 인증 (모바일 ID)</h2>
+              <button onClick={() => setView('home')} className="text-xs font-bold text-slate-500">← 홈으로</button>
+            </div>
             <p className="text-xs text-slate-600">로그인 계정: <strong>{user?.email}</strong></p>
+
+            <MobileIdMockup />
+
             <input
               value={stuNickname}
               onChange={(e) => setStuNickname(e.target.value)}
@@ -1334,7 +1877,10 @@ export default function HomePage() {
 
         {view === 'verify_alumni' && (
           <main className="p-5 space-y-4">
-            <h2 className="text-lg font-extrabold text-[#991B1B] border-b pb-3">졸업생 인증 (졸업증명서)</h2>
+            <div className="flex items-center justify-between border-b pb-3">
+              <h2 className="text-lg font-extrabold text-[#991B1B]">졸업생 인증 (졸업증명서)</h2>
+              <button onClick={() => setView('home')} className="text-xs font-bold text-slate-500">← 홈으로</button>
+            </div>
             <p className="text-xs text-slate-600">로그인 계정: <strong>{user?.email}</strong></p>
             <input
               value={stuNickname}
@@ -1394,13 +1940,24 @@ export default function HomePage() {
               <p><strong>표시 이름:</strong> <span className="text-[#1B56B8] font-bold">{formatDisplayName(profile)}</span></p>
               <p><strong>이메일:</strong> {user?.email}</p>
               <p><strong>권한:</strong> {profile?.role || 'USER'}</p>
-              <p><strong>인증 상태:</strong> {profile?.is_verified ? '인증 완료' : '미인증'}</p>
+              <p><strong>인증 상태:</strong> {isVerified ? '인증 완료' : '미인증'}</p>
             </div>
+            {!isVerified && (
+              <button
+                onClick={() => {
+                  const email = (user?.email || '').toLowerCase();
+                  setView(email.endsWith('@sungkyul.ac.kr') ? 'verify_student' : 'verify_alumni');
+                }}
+                className="w-full py-3 rounded-xl bg-[#D92027] text-white text-sm font-extrabold"
+              >
+                본인 인증 완료하기
+              </button>
+            )}
+            <button onClick={() => setView('guide')} className="w-full py-3 rounded-xl bg-amber-100 text-amber-900 text-sm font-bold">
+              {isAlumni ? '선배님 이용 가이드 보기' : '로그인 방법 · 사용법 가이드'}
+            </button>
             <button onClick={() => setView('photo_guide')} className="w-full py-3 rounded-xl bg-blue-50 text-[#1B56B8] text-sm font-bold border border-blue-200">
               영수증·사진 인증 안내
-            </button>
-            <button onClick={() => setView('guide')} className="w-full py-3 rounded-xl bg-amber-100 text-amber-900 text-sm font-bold">
-              사용법 가이드 보기
             </button>
             <button onClick={() => setView('privacy')} className="w-full py-3 rounded-xl bg-white border border-slate-300 text-slate-800 text-sm font-bold">
               개인정보 처리방침 보기
@@ -1414,29 +1971,65 @@ export default function HomePage() {
           </main>
         )}
 
-        {/* ===== 8. 사용법 가이드 & 영수증·사진 안내 ===== */}
+        {/* ===== 8. 상태별 맞춤 가이드 (비로그인 / 졸업생 / 재학생) ===== */}
         {view === 'guide' && (
-          <main className="p-5 space-y-3.5">
+          <main className="p-5 space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
-              <h2 className="text-lg font-extrabold text-[#103575]">로그인 방법 · 사용법 가이드</h2>
+              <h2 className="text-lg font-extrabold text-[#103575]">
+                {user && isAlumni ? '졸업생(선배) 이용 안내' : '로그인 방법 · 사용법 가이드'}
+              </h2>
               <button onClick={() => setView('home')} className="text-xs font-bold text-slate-500">← 홈으로</button>
             </div>
-            <div className="bg-blue-50 p-4 rounded-2xl text-xs text-slate-700 leading-relaxed space-y-1.5">
-              <p className="font-extrabold text-[#103575] text-sm">Step 1. Google 로그인 및 본인 인증</p>
-              <p>• <strong>재학생:</strong> 학교 계정(<strong>@sungkyul.ac.kr</strong>) 로그인 → 닉네임·학과·이름·학번 입력 및 모바일 ID 사진 업로드</p>
-              <p>• <strong>졸업생:</strong> 일반 Google 계정 로그인 → 닉네임·학과·이름 입력 및 졸업증명서 사진 업로드</p>
-            </div>
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 text-xs text-slate-700 leading-relaxed space-y-1.5">
-              <p className="font-extrabold text-slate-900 text-sm">Step 2. 교통비 지원 요청 & 도착 인증</p>
-              <p>• 홈 화면 <strong>[+ 요청글 쓰기]</strong>에서 이동 경로, 금액, 계좌를 간편 등록하세요.</p>
-              <p>• 도착 후 본인 글의 <strong>[도착 인증·후기 작성]</strong>에서 증빙 사진 3장과 감사 인사를 제출합니다.</p>
-            </div>
-            <button
-              onClick={() => setView('photo_guide')}
-              className="w-full py-3 rounded-xl bg-[#1B56B8] text-white text-sm font-bold"
-            >
-              영수증·사진 인증 상세 안내 보기
-            </button>
+
+            {user && isAlumni ? (
+              <div className="space-y-3 text-xs text-slate-700 leading-relaxed">
+                <div className="bg-red-50/70 border border-red-200 rounded-2xl p-4 space-y-1.5">
+                  <p className="font-extrabold text-[#991B1B] text-sm">01. 카풀 매칭법</p>
+                  <p>• 하단 <strong>[태워 주기]</strong> 탭에서 재학생이 올린 동승 희망 글에 <strong>[매칭하기]</strong>를 누르거나, 직접 <strong>[+ 태워 주기]</strong> 글을 작성할 수 있습니다.</p>
+                  <p>• 카풀은 순수한 호의에 기반한 무료 동승만을 원칙으로 합니다.</p>
+                </div>
+                <div className="bg-blue-50/70 border border-blue-200 rounded-2xl p-4 space-y-1.5">
+                  <p className="font-extrabold text-[#103575] text-sm">02. 교통비 지원법</p>
+                  <p>• 홈 화면 후원 요청 목록에서 <strong>[1:1 매칭하기]</strong>를 누르면 요청자의 본인 명의 계좌가 <strong>5분간</strong> 공개됩니다.</p>
+                  <p>• 해당 계좌로 직접 송금해 주시면 되며, 운영자는 후원금을 보관·중개하지 않습니다.</p>
+                </div>
+                <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-1.5">
+                  <p className="font-extrabold text-amber-950 text-sm">03. 선결제 안내사항</p>
+                  <p>• 하단 <strong>[선결제]</strong> 탭에서 <strong>가게 이름·메뉴/수량·가게 사진·결제 영수증 사진</strong>을 첨부해 등록할 수 있습니다.</p>
+                  <p>• 영수증 속 가게 이름과 결제 내역이 OCR 자동 판독을 통과하면 게시되며, 후배님들이 댓글 없이 하트(♥)로 감사를 전합니다.</p>
+                </div>
+                <button
+                  onClick={() => setView('prepay')}
+                  className="w-full py-3 rounded-xl bg-[#D92027] text-white text-sm font-extrabold"
+                >
+                  선결제 커뮤니티 바로 가기
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3.5">
+                <div className="bg-blue-50 p-4 rounded-2xl text-xs text-slate-700 leading-relaxed space-y-1.5">
+                  <p className="font-extrabold text-[#103575] text-sm">재학생 로그인 · 인증 순서</p>
+                  <p>1. 성결대학교 Google 계정(<strong>@sungkyul.ac.kr</strong>)으로 로그인합니다.</p>
+                  <p>2. <strong>전자출결 앱</strong> 접속 → 우측 하단 <strong>[모바일 ID]</strong>를 눌러 스크린샷을 저장합니다.</p>
+                  <p>3. 닉네임·학과·성명·학번 8자리를 입력하고 스크린샷을 첨부하면 자동 판독 후 인증됩니다.</p>
+                </div>
+
+                <MobileIdMockup />
+
+                <div className="bg-red-50/70 p-4 rounded-2xl border border-red-200 text-xs text-slate-700 leading-relaxed space-y-1.5">
+                  <p className="font-extrabold text-[#991B1B] text-sm">졸업생(선배) 로그인 · 인증 순서</p>
+                  <p>1. 일반 개인 Google 계정으로 로그인합니다.</p>
+                  <p>2. 닉네임·출신 학과·성명 입력 후 <strong>졸업증명서</strong> 사진을 첨부해 동문 인증을 마칩니다.</p>
+                </div>
+
+                <button
+                  onClick={() => setView('photo_guide')}
+                  className="w-full py-3 rounded-xl bg-[#1B56B8] text-white text-sm font-bold"
+                >
+                  도착 후 영수증·증빙 사진 안내 보기
+                </button>
+              </div>
+            )}
           </main>
         )}
 
@@ -1447,7 +2040,7 @@ export default function HomePage() {
           />
         )}
 
-        {/* ===== 9. 개인정보 처리방침 전용 페이지 (제1조~제10조 및 표 전체 포함) ===== */}
+        {/* ===== 9. 개인정보 처리방침 전용 페이지 (제1조~제10조) ===== */}
         {view === 'privacy' && (
           <main className="p-4 space-y-4 pb-10">
             <div className="flex items-center justify-between border-b pb-3">
@@ -1467,12 +2060,11 @@ export default function HomePage() {
 
               <section className="space-y-1.5">
                 <h3 className="text-[13px] font-extrabold text-[#103575]">제1조(처리 목적)</h3>
-                <p>운영자는 다음 각 호의 목적으로만 개인정보를 처리하며, 목적이 변경되는 경우 사전에 고지하고 「개인정보 보호법」 제18조에 따라 별도의 동의를 받습니다.</p>
                 <ol className="list-decimal list-inside space-y-0.5 text-[11.5px]">
                   <li>Google 계정을 이용한 로그인, 재학생·졸업생 자격 확인 및 계정 관리</li>
                   <li>교통비 지원 요청의 게시, 선후배 간 1:1 매칭, 직접 송금 및 입금 확인</li>
                   <li>무료 카풀(동승 희망·태워 주기) 상대방 매칭 및 연락</li>
-                  <li>선결제 공지, 응원 및 감사 인사 게시 기능의 제공</li>
+                  <li>선결제 인증 커뮤니티, 응원 및 감사 인사 게시 기능의 제공</li>
                   <li>영수증 재사용, 명의·계좌 도용, 거짓 송금, 위·변조 이미지 등 부정 이용 방지</li>
                   <li>이용자 문의 답변, 오류 수정 및 정보주체 권리 행사의 처리</li>
                   <li>인증 사진 미제출, 송금 분쟁, 부정 이용 의심 시 사실 확인 및 연락</li>
@@ -1481,7 +2073,6 @@ export default function HomePage() {
 
               <section className="space-y-2">
                 <h3 className="text-[13px] font-extrabold text-[#103575]">제2조(처리 항목 및 법적 근거)</h3>
-                <p className="text-[11.5px]">① 운영자가 처리하는 개인정보 항목과 「개인정보 보호법」상 근거는 다음 표와 같습니다. (‘동의’는 제15조 제1항 제1호, ‘정당한 이익’은 제15조 제1항 제6호)</p>
                 <div className="overflow-x-auto rounded-xl border border-slate-200">
                   <table className="w-full text-[11px] text-left border-collapse">
                     <thead className="bg-slate-100 text-slate-800">
@@ -1494,44 +2085,32 @@ export default function HomePage() {
                     <tbody className="divide-y divide-slate-100">
                       <tr>
                         <td className="p-2 font-bold">로그인</td>
-                        <td className="p-2">이메일 주소, Google 계정 식별값 (@sungkyul.ac.kr 학교 메일 및 일반 Google 메일)</td>
+                        <td className="p-2">이메일 주소, Google 계정 식별값 (@sungkyul.ac.kr 및 일반 Google 메일)</td>
                         <td className="p-2">동의</td>
                       </tr>
                       <tr>
-                        <td className="p-2 font-bold">재학생 인증</td>
-                        <td className="p-2">닉네임, 성명, 학번(8자리), 학과명, 모바일 ID 등 학생증 화면/사진(판독 후 미저장)</td>
-                        <td className="p-2">동의</td>
-                      </tr>
-                      <tr>
-                        <td className="p-2 font-bold">졸업생 인증</td>
-                        <td className="p-2">닉네임, 성명, 출신 학과명, 학번(선택), 졸업증명서 사진(판독 후 미저장)</td>
+                        <td className="p-2 font-bold">재학생·졸업생 인증</td>
+                        <td className="p-2">닉네임, 성명, 학번, 학과명, 모바일 ID/졸업증명서(판독 후 미저장)</td>
                         <td className="p-2">동의</td>
                       </tr>
                       <tr>
                         <td className="p-2 font-bold">교통비 지원 요청</td>
-                        <td className="p-2">작성자 표기(닉네임·학과 XX학번), 교통수단, 이동 경로, 예상 금액, 은행명, 계좌번호, 요청 메시지, 결제 영수증, 현장·도착 사진</td>
+                        <td className="p-2">작성자 표기(닉네임·학과 XX학번), 교통수단, 이동 경로, 예상 금액, 은행명, 계좌번호, 메시지, 도착 증빙 사진 3장</td>
                         <td className="p-2">동의</td>
                       </tr>
                       <tr>
-                        <td className="p-2 font-bold">무료 카풀</td>
-                        <td className="p-2">작성자 표기, 출발지, 도착지, 희망 시간, 한마디</td>
+                        <td className="p-2 font-bold">선결제 커뮤니티</td>
+                        <td className="p-2">작성자 표기, 가게 이름, 메뉴/수량, 금액(선택), 키워드, 한마디, 가게 사진, 결제 영수증 사진, 하트 수</td>
                         <td className="p-2">동의</td>
                       </tr>
                       <tr>
-                        <td className="p-2 font-bold">응원·감사 인사</td>
-                        <td className="p-2">작성자 표기, 작성 내용, 작성 시각</td>
+                        <td className="p-2 font-bold">카풀·응원 게시판</td>
+                        <td className="p-2">작성자 표기, 출발·도착지, 희망 시간, 응원 및 감사 메시지, 작성 시각</td>
                         <td className="p-2">동의</td>
-                      </tr>
-                      <tr>
-                        <td className="p-2 font-bold">부정 이용 방지·관리</td>
-                        <td className="p-2">동의 기록, 요청·매칭·송금 상태 기록, 비정상 접근 기록, 운영진 처리 기록</td>
-                        <td className="p-2">정당한 이익</td>
                       </tr>
                     </tbody>
                   </table>
                 </div>
-                <p className="text-[11.5px]">② 본 서비스는 이용자의 실명을 다른 이용자에게 공개하지 않으며, 닉네임과 학과·학번(예: 닉네임 (컴퓨터공학과 25학번)) 형태로만 표기합니다.</p>
-                <p className="text-[11.5px]">③ 이용자는 개인정보 수집·이용에 대한 동의를 거부할 수 있으나, 거부할 경우 해당 기능(지원 요청, 매칭, 카풀 등)의 이용이 제한됩니다.</p>
               </section>
 
               <section className="space-y-2">
@@ -1548,23 +2127,18 @@ export default function HomePage() {
                     <tbody className="divide-y divide-slate-100">
                       <tr>
                         <td className="p-2 font-bold">전체 이용자</td>
-                        <td className="p-2">지원 요청 건수, 누적 후원 합계, 응원·감사 인사, 작성자 표기</td>
+                        <td className="p-2">누적 후원 합계, 응원·감사 인사, 선결제 인증 피드(가게·영수증 사진 포함)</td>
                         <td className="p-2">플랫폼 현황 확인 (서비스 종료 시까지)</td>
                       </tr>
                       <tr>
-                        <td className="p-2 font-bold">로그인 회원</td>
-                        <td className="p-2">요청 경로, 교통수단, 금액, 메시지, 카풀 출발·도착지·시간·한마디</td>
-                        <td className="p-2">요청 확인 및 카풀 매칭 (게시 중)</td>
-                      </tr>
-                      <tr>
-                        <td className="p-2 font-bold">1:1 매칭된 상대방</td>
-                        <td className="p-2">은행명, 계좌번호, 예금주 표기(재학생 외 일부 가림), 증빙 사진</td>
-                        <td className="p-2">직접 송금 및 입금 확인 (매칭 시 5분간)</td>
+                        <td className="p-2 font-bold">1:1 매칭 상대방</td>
+                        <td className="p-2">은행명, 계좌번호, 예금주 표기</td>
+                        <td className="p-2">직접 송금 확인 (매칭 시 5분간)</td>
                       </tr>
                       <tr>
                         <td className="p-2 font-bold">운영진</td>
-                        <td className="p-2">인증 신청 정보, 판독 실패 사진, 신고·분쟁 기록, 사실 확인용 학교 메일</td>
-                        <td className="p-2">인증 확인, 부정 이용 방지, 분쟁 해결</td>
+                        <td className="p-2">인증 정보, 신고·분쟁 기록</td>
+                        <td className="p-2">부정 이용 방지 및 분쟁 해결</td>
                       </tr>
                     </tbody>
                   </table>
@@ -1574,9 +2148,9 @@ export default function HomePage() {
               <section className="space-y-1.5">
                 <h3 className="text-[13px] font-extrabold text-[#103575]">제4조(보유 기간 및 파기)</h3>
                 <ol className="list-decimal list-inside space-y-0.5 text-[11.5px]">
-                  <li>자동 판독(OCR)에 성공한 학생증·졸업증명서 이미지: 판독 즉시 파기(서버 미저장)</li>
+                  <li>자동 판독(OCR)에 성공한 모바일 ID·졸업증명서 이미지: 판독 즉시 파기(서버 미저장)</li>
                   <li>계좌번호: 지원 요청 완료 및 입금 확인 후 24시간 이내 파기</li>
-                  <li>영수증, 현장 사진, 도착 사진, 일반 이용 기록: 학생총회 종료일 오후 11시 59분 파기</li>
+                  <li>영수증, 가게 사진, 현장 사진, 도착 사진, 일반 이용 기록: 학생총회 종료일 오후 11시 59분 파기</li>
                   <li>부정수급 의심·송금 분쟁·판독 실패 자료: 해결 시까지(늦어도 종료 후 30일 이내 파기)</li>
                 </ol>
               </section>
@@ -1639,8 +2213,8 @@ export default function HomePage() {
                 <h3 className="text-[13px] font-extrabold text-[#103575]">제4조(회원 가입 및 본인 인증)</h3>
                 <p>
                   이용자는 활동 닉네임·학과명·성명·학번을 입력하고 증빙 이미지(모바일 ID 또는 졸업증명서)를 제출하여
-                  자동 텍스트 판독(OCR)을 통과해야 합니다. 타인의 신분증·증명서를 도용할 수 없으며, 판독에 성공한
-                  인증 이미지는 서버에 저장하지 않고 즉시 파기합니다.
+                  자동 텍스트 판독(OCR)을 통과해야 합니다. 미인증 계정은 지원 요청·매칭·카풀·선결제·응원 글 작성이 제한되며,
+                  판독에 성공한 인증 이미지는 서버에 저장하지 않고 즉시 파기합니다.
                 </p>
               </section>
 
@@ -1664,8 +2238,8 @@ export default function HomePage() {
               <section className="space-y-1">
                 <h3 className="text-[13px] font-extrabold text-[#103575]">제7조(1:1 매칭 및 직접 송금)</h3>
                 <p>
-                  후원 매칭은 졸업생(선배) 계정에 한해 가능합니다. 매칭이 성립되면 요청자의 계좌 정보가 5분간
-                  공개되며, 5분 이내에 송금이 확인되지 않을 경우 매칭이 자동 해제될 수 있습니다.
+                  후원 매칭은 인증을 마친 졸업생(선배) 계정에 한해 가능합니다. 매칭이 성립되면 요청자의 계좌 정보가
+                  5분간 공개되며, 5분 이내에 송금이 확인되지 않을 경우 매칭이 자동 해제될 수 있습니다.
                 </p>
               </section>
 
@@ -1678,10 +2252,10 @@ export default function HomePage() {
               </section>
 
               <section className="space-y-1">
-                <h3 className="text-[13px] font-extrabold text-[#103575]">제9조(선결제 공유)</h3>
+                <h3 className="text-[13px] font-extrabold text-[#103575]">제9조(선결제 인증 커뮤니티)</h3>
                 <p>
-                  선결제 기능은 인근 매장에 직접 결제한 동문의 공유 안내용이며, 운영자는 매장과의 결제·환불·품질
-                  분쟁에 관여하지 않습니다.
+                  선결제 인증 커뮤니티는 졸업생이 가게 이름과 결제 영수증을 OCR 검증으로 확인한 뒤 가게 사진·영수증 사진·한마디를
+                  공유하는 공간(댓글 없음, 하트만 지원)입니다. 운영자는 매장과의 결제·환불·품질 분쟁에 관여하지 않습니다.
                 </p>
               </section>
 
